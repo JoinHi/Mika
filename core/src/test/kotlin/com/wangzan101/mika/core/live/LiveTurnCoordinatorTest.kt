@@ -222,7 +222,15 @@ class LiveTurnCoordinatorTest {
             clockMs = { nowMs },
         )
 
-        // 1. Standalone manual touch defaults to silent state sync (triggerResponse=false, zero JPEG frame spam)
+        // 1. Standalone manual touch stays in single-slot buffer until user speaks (zero WebSocket spam during silent scrolling)
+        coordinator.enqueue(
+            LiveAsyncEvent.UserTouchGuidance(
+                appLabel = "设置",
+                screenSummary = "[可点] 旧设置项",
+                jpegFrame = byteArrayOf(1),
+                touchCount = 1,
+            ),
+        )
         coordinator.enqueue(
             LiveAsyncEvent.UserTouchGuidance(
                 appLabel = "设置",
@@ -232,11 +240,33 @@ class LiveTurnCoordinatorTest {
             ),
         )
         runCurrent()
+        assertEquals("Silent touches must stay buffered without spamming WebSocket frames", 0, session.contextUpdates.size)
+        assertTrue(coordinator.hasPendingSilentContext())
+
+        assertTrue(coordinator.flushSilentContextIfNeeded())
+        assertFalse(coordinator.hasPendingSilentContext())
         assertEquals("Silent touch must not spam JPEG frames when no spoken turn is triggered", 0, session.videoJpegs.size)
         assertEquals(1, session.contextUpdates.size)
         val (touchPrompt, touchTrigger) = session.contextUpdates.single()
         assertFalse("Manual touch sync must not force unsolicited speech", touchTrigger)
+        assertFalse("Superseded silent touch must be overwritten in single slot", touchPrompt.contains("旧设置项"))
         assertTrue(touchPrompt.contains("静默界面同步"))
+        assertTrue(touchPrompt.contains("应用设置"))
+        assertFalse("Repeated flush with no new touch must be a no-op", coordinator.flushSilentContextIfNeeded())
+
+        // Preempting stage events before flush purges buffered silent touch with zero WebSocket traffic
+        coordinator.enqueue(
+            LiveAsyncEvent.UserTouchGuidance(
+                appLabel = "设置",
+                screenSummary = "即将被新指令抢占的旧屏",
+                jpegFrame = null,
+                touchCount = 1,
+            ),
+        )
+        coordinator.cancelPendingStageEvents()
+        assertFalse(coordinator.hasPendingSilentContext())
+        assertFalse(coordinator.flushSilentContextIfNeeded())
+        assertEquals(1, session.contextUpdates.size)
 
         // 2. StageGoalFinished deduplicates older stage results, and cancelPendingStageEvents purges stage/touch events while keeping DeepThink
         var userSpeaking = true

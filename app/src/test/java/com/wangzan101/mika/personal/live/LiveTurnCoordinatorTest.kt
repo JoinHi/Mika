@@ -200,8 +200,13 @@ class LiveTurnCoordinatorTest {
         assertEquals("Two rapid gestures should coalesce into a single settled capture", 1, captureCount)
         assertEquals(2, pausedCount)
         assertEquals(1, resumedCount)
+        assertEquals("Silent touch stays buffered until user speaks or async event triggers", 0, session.contextUpdates.size)
+        assertTrue(turnCoordinator.hasPendingSilentContext())
+
+        assertTrue(turnCoordinator.flushSilentContextIfNeeded())
         assertEquals(1, session.contextUpdates.size)
-        val (prompt, _) = session.contextUpdates.single()
+        val (prompt, trigger) = session.contextUpdates.single()
+        assertFalse(trigger)
         assertTrue(prompt.contains("连续触控次数：2"))
         assertTrue(prompt.contains("已切换到订单详情页"))
     }

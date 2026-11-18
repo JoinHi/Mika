@@ -54,6 +54,8 @@ data class LiveSessionConfig(
     val tools: List<LiveToolSpec> = emptyList(),
     val resumptionHandle: String? = null,
     val enableSlidingWindow: Boolean = true,
+    val compressionTriggerTokens: Long? = null,
+    val compressionTargetTokens: Long? = null,
     val enableTranscription: Boolean = true,
     val includeNonBlockingBehavior: Boolean = true,
 )

@@ -5,8 +5,10 @@ import android.util.Log
 import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.core.action.ActionOutcome
 import com.wangzan101.mika.core.action.Origin
+import com.wangzan101.mika.core.agent.ContextCompressor
 import com.wangzan101.mika.core.agent.ModelRouter
 import com.wangzan101.mika.core.agent.StepContext
+import com.wangzan101.mika.core.agent.syncVisibleObservations
 import com.wangzan101.mika.core.knowledge.GuideView
 import com.wangzan101.mika.core.knowledge.KnowledgeEntry
 import com.wangzan101.mika.core.knowledge.RECOMMEND_MIN_SCORE
@@ -124,6 +126,8 @@ internal object LiveSmartPhoneRunner {
         )
 
         val messages = ArrayList<Message>(maxSteps * 2 + 4)
+        val compressor = ContextCompressor(warm.dispatcher.index, keepRecent = 1, diffScreens = true)
+        warm.dispatcher.setVisibleObservations(emptySet())
         val userIntro = buildString {
             appendLine("当前实时语音虚拟屏操作目标：${goal.trim()}")
             if (!appName.isNullOrBlank() && !resolvedPackage.isNullOrBlank()) {
@@ -175,6 +179,7 @@ internal object LiveSmartPhoneRunner {
             }
         }
 
+        var hadStageImageOnce = messages.any { msg -> msg.parts.any { it is Part.Image } }
         var executedActions = 0
         var lastOk = true
         var lastHadGuard = false
@@ -189,7 +194,10 @@ internal object LiveSmartPhoneRunner {
         loop@ for (step in 1..maxSteps) {
             currentCoroutineContext().ensureActive()
             onStepProgress("smart", appName ?: currentAppLabel, step, maxSteps)
-            val hasImages = messages.any { msg -> msg.parts.any { it is Part.Image } }
+            val maxStepImages = if (mainModel.capabilities.vision) 1 else 0
+            val sent = compressor.compactStepWindow(messages, keepRecent = 1, maxImages = maxStepImages).messages
+            warm.dispatcher.syncVisibleObservations(sent)
+            val hasImages = sent.any { msg -> msg.parts.any { it is Part.Image } }
             val stepCtx = StepContext(
                 step = step,
                 lastOk = lastOk,
@@ -201,7 +209,7 @@ internal object LiveSmartPhoneRunner {
             )
             var chosenModel = router.pick(stepCtx)
             var reply = try {
-                chosenModel.complete(systemPrompt, messages, offeredTools)
+                chosenModel.complete(systemPrompt, sent, offeredTools)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -209,7 +217,7 @@ internal object LiveSmartPhoneRunner {
                     router.noteTrouble()
                     chosenModel = mainModel
                     try {
-                        mainModel.complete(systemPrompt, messages, offeredTools)
+                        mainModel.complete(systemPrompt, sent, offeredTools)
                     } catch (ce: CancellationException) {
                         throw ce
                     } catch (mainErr: Exception) {
@@ -230,7 +238,7 @@ internal object LiveSmartPhoneRunner {
             if (router.isLight(chosenModel) && calls.any { ModelRouter.mainOnly(it.name, warm.dispatcher.verb(it.name)) }) {
                 router.noteTrouble()
                 reply = try {
-                    mainModel.complete(systemPrompt, messages, offeredTools)
+                    mainModel.complete(systemPrompt, sent, offeredTools)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -252,7 +260,7 @@ internal object LiveSmartPhoneRunner {
 
             messages += Message(Role.Assistant, reply.parts, Author.Mika)
             val toolResults = ArrayList<Part.ToolResult>(finalCalls.size)
-            var screenActionAttempted = false
+            var stepImage: Pair<ByteArray, Int?>? = null
 
             for (call in finalCalls) {
                 currentCoroutineContext().ensureActive()
@@ -266,7 +274,6 @@ internal object LiveSmartPhoneRunner {
                     continue
                 }
                 val verb = warm.dispatcher.verb(call.name)
-                screenActionAttempted = screenActionAttempted || warm.dispatcher.writesScreen(call.name)
                 onStepProgress(call.name.removePrefix("phone_"), currentAppLabel ?: appName, step, maxSteps)
                 val outcome = try {
                     warm.executor.run(call, Origin.Batch(nextStepNum()))
@@ -292,6 +299,10 @@ internal object LiveSmartPhoneRunner {
                             executedActions++
                             onStepCompleted(executedActions - 1, call.name)
                         }
+                        if (outcome.exec.images.isNotEmpty()) {
+                            val imgIdx = outcome.exec.images.lastIndex
+                            stepImage = outcome.exec.images[imgIdx] to outcome.exec.imageIds.getOrNull(imgIdx)
+                        }
                         val screenPart = (content["screen"] as? JsonObject) ?: content.takeIf { call.name == "phone_list_elements" && ok }
                         if (screenPart != null) {
                             lastScreenJson = screenPart
@@ -305,7 +316,7 @@ internal object LiveSmartPhoneRunner {
 
                         lastOk = ok
                         lastHadGuard = content["guardWarning"] != null
-                        lastChanged = (content["changed"] as? JsonPrimitive)?.booleanOrNull
+                        lastChanged = outcome.exec.changed ?: (content["changed"] as? JsonPrimitive)?.booleanOrNull
                         lastWasRecovery = false
 
                         toolResults += Part.ToolResult(
@@ -352,13 +363,26 @@ internal object LiveSmartPhoneRunner {
 
             if (toolResults.isNotEmpty()) {
                 messages += Message(Role.Tool, toolResults, Author.Mika)
-                // 点击/输入/弹窗处理后更新画面，避免继续用上一步的截图定位。
-                val needsImage = screenActionAttempted || !lastOk || lastScreenJson?.get("imageReason") != null
-                if (needsImage && mainModel.capabilities.vision) {
-                    warm.dispatcher.imageNow()?.let { (png, shotId) ->
+                if (mainModel.capabilities.vision) {
+                    val attached = stepImage ?: run {
+                        val needsFallbackImage = !lastOk ||
+                            lastChanged == false ||
+                            lastScreenJson?.get("imageReason") != null ||
+                            (!hadStageImageOnce && warm.appShown.value)
+                        if (needsFallbackImage) {
+                            warm.dispatcher.imageNow()?.let { (png, shotId) -> png to shotId }
+                        } else {
+                            null
+                        }
+                    }
+                    if (attached != null) {
+                        hadStageImageOnce = true
                         messages += Message(
                             Role.User,
-                            listOf(Part.Text("当前页面关键画面参考："), warm.dispatcher.modelImage(png, shotId)),
+                            listOf(
+                                Part.Text("当前页面关键画面参考："),
+                                warm.dispatcher.modelImage(attached.first, attached.second),
+                            ),
                             Author.Mika,
                         )
                     }

@@ -353,24 +353,84 @@ class PersonalLiveOrchestratorTest {
             assertTrue(prompt.contains("铁律·严禁嘴上空许诺不调工具"))
 
             val denseScreen = buildJsonObject {
-                put("elements", JsonArray((1..80).map { idx -> buildJsonObject { put("name", "item_$idx") } }))
+                put(
+                    "elements",
+                    JsonArray(
+                        listOf(
+                            buildJsonObject {
+                                put("ref", "@e0")
+                                put("role", "android.widget.EditText")
+                                put("name", "搜索商品")
+                            },
+                            buildJsonObject {
+                                put("ref", "@e_icon")
+                                put("role", "android.widget.ImageView")
+                                put("resourceId", "com.taobao.taobao:id/btn_filter")
+                                put("center", buildJsonObject { put("x", 920); put("y", 120) })
+                            },
+                        ) + (1..80).map { idx ->
+                            buildJsonObject {
+                                put("ref", "@e$idx")
+                                put("role", "android.widget.TextView")
+                                put("name", "item_$idx")
+                                put("bounds", JsonArray(listOf(0, 10, 100, 50).map(::JsonPrimitive)))
+                            }
+                        },
+                    ),
+                )
+                put(
+                    "visibleText",
+                    JsonArray(
+                        (1..25).map { idx ->
+                            buildJsonObject {
+                                put("text", "ocr_line_$idx")
+                                put("source", "ocr")
+                            }
+                        },
+                    ),
+                )
             }
             val normalScreen = buildJsonObject {
                 put("elements", JsonArray((1..12).map { idx -> buildJsonObject { put("name", "item_$idx") } }))
+            }
+            val sparseCanvasScreen = buildJsonObject {
+                put("elements", JsonArray(listOf(buildJsonObject { put("name", "canvas_root") })))
             }
             val protectedScreen = buildJsonObject {
                 put("protected", true)
                 put("elements", JsonArray(emptyList()))
             }
             val compacted = LiveDirectPhoneController.compactScreen(denseScreen)
-            assertEquals(72, (compacted["elements"] as JsonArray).size)
+            assertFalse("Raw verbose elements tree must not be sent to Live voice model", "elements" in compacted)
+            val interactive = compacted.getValue("interactive").let { it as JsonArray }
+            assertEquals(LiveDirectPhoneController.MAX_INTERACTIVE_IN_SUMMARY, interactive.size)
+            assertEquals("[输入] 搜索商品", interactive[0].jsonPrimitive.content)
+            assertEquals("[图标:btn_filter @920,120]", interactive[1].jsonPrimitive.content)
             assertEquals(JsonPrimitive(true), compacted["elementsTruncated"])
+            assertEquals(
+                LiveDirectPhoneController.MAX_VISIBLE_TEXT_IN_SUMMARY,
+                (compacted.getValue("visibleText") as JsonArray).size,
+            )
+
+            val slimCompacted = LiveDirectPhoneController.compactScreen(denseScreen, slimSuccess = true)
+            assertEquals(
+                LiveDirectPhoneController.MAX_SLIM_INTERACTIVE_IN_SUMMARY,
+                (slimCompacted.getValue("interactive") as JsonArray).size,
+            )
 
             assertTrue(LiveDirectPhoneController.shouldAttachVisualFrame("target_not_found", normalScreen))
             assertTrue(LiveDirectPhoneController.shouldAttachVisualFrame("ambiguous_target", normalScreen))
-            assertTrue(LiveDirectPhoneController.shouldAttachVisualFrame(null, denseScreen))
+            assertTrue(LiveDirectPhoneController.shouldAttachVisualFrame(null, sparseCanvasScreen))
+            assertFalse("Dense readable success screens must not spam unsolicited JPEGs", LiveDirectPhoneController.shouldAttachVisualFrame(null, denseScreen))
             assertFalse(LiveDirectPhoneController.shouldAttachVisualFrame(null, normalScreen))
             assertFalse(LiveDirectPhoneController.shouldAttachVisualFrame("target_not_found", protectedScreen))
+
+            val (triggerTokens, targetTokens) = PersonalLiveTools.computeSlidingWindowTokens(
+                systemPrompt = prompt,
+                tools = PersonalLiveTools.ALL,
+            )
+            assertTrue(targetTokens >= PersonalLiveTools.MIN_SLIDING_TARGET_TOKENS)
+            assertEquals(targetTokens + PersonalLiveTools.SLIDING_TRIGGER_MARGIN_TOKENS, triggerTokens)
         } finally {
             tmp.delete()
         }

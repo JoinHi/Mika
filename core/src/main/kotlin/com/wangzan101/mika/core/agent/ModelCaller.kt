@@ -294,6 +294,11 @@ internal class ModelCaller(
     }
 }
 
+/** 循环或子代理每次裁剪、折叠历史后同步模型当前仍完整可见的界面读取编号；差异的 base 被裁掉时下一次写操作自动补发全量。 */
+fun ToolDispatcher.syncVisibleObservations(messages: List<Message>) {
+    if (inlineScreen) setVisibleObservations(visibleReads(messages))
+}
+
 /** 发出的历史里还完整可见的读取(按编号):带元素列表的读取结果与带 screen 对象的动作结果。 */
 internal fun visibleReads(messages: List<Message>): Set<String> {
     val out = HashSet<String>()

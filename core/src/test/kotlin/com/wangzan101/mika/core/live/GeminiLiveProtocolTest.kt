@@ -92,11 +92,19 @@ class GeminiLiveProtocolTest {
                 voiceName = "Kore",
                 tools = listOf(withParams, noParams),
                 resumptionHandle = "resume-tok-99",
+                compressionTriggerTokens = 16_000L,
+                compressionTargetTokens = 9_500L,
             ),
         )
         val setup = json.parseToJsonElement(raw).jsonObject.getValue("setup").jsonObject
         assertEquals("models/gemini-2.5-flash-native-audio-preview-12-2025", setup.getValue("model").jsonPrimitive.content)
         assertEquals("resume-tok-99", setup.getValue("sessionResumption").jsonObject.getValue("handle").jsonPrimitive.content)
+        val compression = setup.getValue("contextWindowCompression").jsonObject
+        assertEquals(16_000L, compression.getValue("triggerTokens").jsonPrimitive.content.toLong())
+        assertEquals(
+            9_500L,
+            compression.getValue("slidingWindow").jsonObject.getValue("targetTokens").jsonPrimitive.content.toLong(),
+        )
 
         val decls = setup.getValue("tools").jsonArray.single().jsonObject
             .getValue("functionDeclarations").jsonArray

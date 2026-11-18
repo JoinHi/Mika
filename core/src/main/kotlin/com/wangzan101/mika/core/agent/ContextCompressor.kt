@@ -105,6 +105,52 @@ class ContextCompressor(
     }
 
     /**
+     * 短循环子代理（如 `LiveSmartPhoneRunner`）专用的确定性单步窗口折叠：
+     * 不受长任务窗口比例阈值（`ContextLimits`）约束，直接把最近 [keepRecent] 次工具往返之前的旧步骤折叠为一行摘要，
+     * 剥离更早步骤（含保留作差异 `base` 锚点轮次）里的过期界面截图，并在保留尾部将图片总数限制在 [maxImages] 张以内。
+     */
+    fun compactStepWindow(
+        history: List<Message>,
+        keepRecent: Int = 1,
+        maxImages: Int = 1,
+    ): Compressed {
+        require(keepRecent >= 1) { "need keepRecent >= 1" }
+        require(maxImages >= 0) { "need maxImages >= 0" }
+        val pruned = HistoryPruner.prune(history, tools, HistoryPruner.Cut(keepRecent))
+        val folded = fold(pruned, keepRecent, aggressive = false)
+        val toolIndices = folded.messages.indices.filter { i ->
+            folded.messages[i].role == Role.Assistant && folded.messages[i].parts.any { it is Part.ToolCall }
+        }
+        val tailStart = if (toolIndices.size > keepRecent) toolIndices[toolIndices.size - keepRecent] else 0
+        val strippedAnchorImages = if (tailStart == 0) {
+            folded.messages
+        } else {
+            folded.messages.mapIndexed { idx, m ->
+                if (idx >= tailStart || m.author == Author.User || m.parts.none { it is Part.Image }) {
+                    m
+                } else {
+                    m.copy(
+                        parts = m.parts.map { p ->
+                            if (p is Part.Image) {
+                                Part.Text(p.screenshotId?.let(HistoryPruner::olderImage) ?: HistoryPruner.OMITTED_IMAGE)
+                            } else {
+                                p
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        val capped = HistoryPruner.limitImages(strippedAnchorImages, maxImages)
+        val recovered = ContextRecovery.ensure(history, capped)
+        return Compressed(
+            messages = recovered,
+            foldedSteps = folded.foldedSteps,
+            rewritten = recovered != history,
+        )
+    }
+
+    /**
      * 模型报了上下文超长:从完整历史重新按狠的一档压一次(上次狠压之后历史又长了也重压)。
      * 压出来的比刚发出的小才换上并返回 true(调用方据此重发一次);一样大说明压不动了,返回 false。
      */

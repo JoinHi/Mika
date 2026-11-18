@@ -159,7 +159,10 @@ object GeminiLiveProtocol {
                 }
                 if (setup.enableSlidingWindow) {
                     putJsonObject("contextWindowCompression") {
-                        putJsonObject("slidingWindow") {}
+                        setup.compressionTriggerTokens?.takeIf { it > 0L }?.let { put("triggerTokens", it) }
+                        putJsonObject("slidingWindow") {
+                            setup.compressionTargetTokens?.takeIf { it > 0L }?.let { put("targetTokens", it) }
+                        }
                     }
                 }
                 putJsonObject("sessionResumption") {

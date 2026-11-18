@@ -1213,12 +1213,12 @@ class LiveDirectPhoneController internal constructor(
         val completedCount = steps.count { it["ok"] == JsonPrimitive(true) }
         val ok = stopReason == null
         val lastOpWasObserve = normalized.lastOrNull()?.string("op") == "observe"
-        val compact = finalScreen?.let { compactScreen(it, slimSuccess = false) }
+        val compact = finalScreen?.let { compactScreen(it, slimSuccess = ok && !lastOpWasObserve) }
         val appGuide = if (!skipFinalRead) warm.consumeCompactAppGuideOnce(_foregroundPackage.value) else null
         val forceObserveFrame = lastOpWasObserve && finalScreen?.get("protected") != JsonPrimitive(true)
         val jpeg = if (
             !skipFinalRead &&
-            (forceObserveFrame || shouldAttachVisualFrame(stopReason, finalScreen, suppressDenseSuccessFrame = false))
+            (forceObserveFrame || shouldAttachVisualFrame(stopReason, finalScreen, suppressDenseSuccessFrame = true))
         ) {
             capturePreviewJpegLocked(warm)
         } else {
@@ -1233,7 +1233,7 @@ class LiveDirectPhoneController internal constructor(
             put("elapsed_ms", elapsed)
             stopReason?.let { put("stop_reason", it) }
             stopMessage?.let { put("message", it) }
-            put("steps", JsonArray(steps))
+            if (!ok && steps.isNotEmpty()) put("steps", JsonArray(steps))
             compact?.let { put("screen", it) }
             appGuide?.let { put("appGuide", it) }
             if (jpeg != null) put("visual_frame_attached", true)
@@ -2570,9 +2570,11 @@ class LiveDirectPhoneController internal constructor(
         }
 
         internal const val MAX_ELEMENTS_IN_SUMMARY = 72
-        internal const val MAX_SLIM_ELEMENTS_IN_SUMMARY = 24
-        internal const val MAX_VISIBLE_TEXT_IN_SUMMARY = 40
-        internal const val MAX_SLIM_VISIBLE_TEXT_IN_SUMMARY = 16
+        internal const val MAX_INTERACTIVE_IN_SUMMARY = 24
+        internal const val MAX_SLIM_INTERACTIVE_IN_SUMMARY = 14
+        internal const val MAX_VISIBLE_TEXT_IN_SUMMARY = 20
+        internal const val MAX_SLIM_VISIBLE_TEXT_IN_SUMMARY = 12
+        private const val MAX_UNLABELED_ICONS_IN_SUMMARY = 4
         internal const val MAX_INLINE_APP_GUIDE_CHARS = 320
         private const val LIVE_ROUTE_MATCH_TIMEOUT_MS = 3_000L
         private const val ROUTE_MISSES_TO_DISABLE = 2
@@ -2691,30 +2693,103 @@ class LiveDirectPhoneController internal constructor(
         private fun normalizeAppKey(raw: String): String =
             raw.trim().lowercase().replace(" ", "").replace("　", "")
 
+        /**
+         * 面向实时语音主模型的紧凑界面摘要：
+         * 剥离原始 `elements` 树中的 `@eN`、`bounds`、长包名 `resourceId` 等语音模型用不上的高频 JSON 字段，
+         * 仅保留去重后的核心交互标签与可见文字，避免多轮对话在服务端 WebSocket 窗口内堆积数千 token 的旧布局树。
+         */
         internal fun compactScreen(screen: JsonObject, slimSuccess: Boolean = false): JsonObject = buildJsonObject {
-            val elemCap = if (slimSuccess) MAX_SLIM_ELEMENTS_IN_SUMMARY else MAX_ELEMENTS_IN_SUMMARY
+            val interactiveCap = if (slimSuccess) MAX_SLIM_INTERACTIVE_IN_SUMMARY else MAX_INTERACTIVE_IN_SUMMARY
             val textCap = if (slimSuccess) MAX_SLIM_VISIBLE_TEXT_IN_SUMMARY else MAX_VISIBLE_TEXT_IN_SUMMARY
             (screen["currentApp"] as? JsonPrimitive)?.contentOrNull?.let { put("currentApp", it) }
             (screen["protected"] as? JsonPrimitive)?.booleanOrNull?.let { if (it) put("protected", true) }
             (screen["readable"] as? JsonPrimitive)?.booleanOrNull?.let { put("readable", it) }
             (screen["imageReason"] as? JsonPrimitive)?.contentOrNull?.let { put("imageReason", it) }
             (screen["hint"] as? JsonPrimitive)?.contentOrNull?.let { put("hint", it) }
+
+            val seenLabels = LinkedHashSet<String>()
             (screen["elements"] as? JsonArray)?.let { elements ->
                 put("elementCount", elements.size)
-                put("elements", JsonArray(elements.take(elemCap)))
-                if (elements.size > elemCap) put("elementsTruncated", true)
+                val items = ArrayList<JsonPrimitive>(minOf(elements.size, interactiveCap))
+                var unlabeledIcons = 0
+                for (raw in elements) {
+                    if (items.size >= interactiveCap) break
+                    val obj = raw as? JsonObject ?: continue
+                    val role = obj.string("role").orEmpty()
+                    val isEditable = role.contains("edit", ignoreCase = true) ||
+                        role.contains("input", ignoreCase = true) ||
+                        role.contains("textbox", ignoreCase = true) ||
+                        obj.boolean("hint") == true
+                    val rawName = obj.string("name")?.replace('\n', ' ')?.trim().orEmpty()
+                    val formatted = if (rawName.isNotEmpty()) {
+                        val clipped = rawName.take(80)
+                        if (isEditable) "[输入] $clipped" else clipped
+                    } else if (isEditable) {
+                        "[输入框]"
+                    } else if (unlabeledIcons < MAX_UNLABELED_ICONS_IN_SUMMARY) {
+                        val coords = extractElementCenterCoords(obj)
+                        val shortId = obj.string("resourceId")?.substringAfterLast('/')?.take(24)
+                        if (coords != null) {
+                            unlabeledIcons++
+                            if (!shortId.isNullOrEmpty()) "[图标:$shortId @$coords]" else "[图标 @$coords]"
+                        } else {
+                            null
+                        }
+                    } else {
+                        null
+                    } ?: continue
+                    if (seenLabels.add(formatted)) {
+                        items += JsonPrimitive(formatted)
+                    }
+                }
+                if (items.isNotEmpty()) {
+                    put("interactive", JsonArray(items))
+                }
+                if (elements.size > interactiveCap) put("elementsTruncated", true)
             }
+
             (screen["visibleText"] as? JsonArray)?.let { lines ->
-                if (lines.isNotEmpty()) {
-                    put("visibleText", JsonArray(lines.take(textCap)))
+                val texts = ArrayList<JsonPrimitive>(minOf(lines.size, textCap))
+                for (entry in lines) {
+                    if (texts.size >= textCap) break
+                    val lineText = when (entry) {
+                        is JsonPrimitive -> entry.takeIf { it.isString }?.content
+                        is JsonObject -> entry.string("text")
+                        else -> null
+                    }?.replace('\n', ' ')?.trim()?.takeIf { it.isNotEmpty() }?.take(80) ?: continue
+                    if (seenLabels.add(lineText)) {
+                        texts += JsonPrimitive(lineText)
+                    }
+                }
+                if (texts.isNotEmpty()) {
+                    put("visibleText", JsonArray(texts))
                 }
             }
+        }
+
+        private fun extractElementCenterCoords(obj: JsonObject): String? {
+            (obj["center"] as? JsonObject)?.let { c ->
+                val x = c.integer("x")
+                val y = c.integer("y")
+                if (x != null && y != null) return "$x,$y"
+            }
+            val b = obj["bounds"] as? JsonArray
+            if (b != null && b.size >= 4) {
+                val l = (b[0] as? JsonPrimitive)?.intOrNull
+                val t = (b[1] as? JsonPrimitive)?.intOrNull
+                val r = (b[2] as? JsonPrimitive)?.intOrNull
+                val bot = (b[3] as? JsonPrimitive)?.intOrNull
+                if (l != null && t != null && r != null && bot != null) {
+                    return "${(l + r) / 2},${(t + bot) / 2}"
+                }
+            }
+            return null
         }
 
         internal fun shouldAttachVisualFrame(
             stopReason: String?,
             rawScreen: JsonObject?,
-            suppressDenseSuccessFrame: Boolean = false,
+            suppressDenseSuccessFrame: Boolean = true,
         ): Boolean {
             if (rawScreen?.get("protected") == JsonPrimitive(true)) return false
             if (

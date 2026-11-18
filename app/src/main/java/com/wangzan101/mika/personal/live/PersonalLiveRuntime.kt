@@ -259,6 +259,7 @@ internal class LiveUserTextDeliverer(
     private val phaseProvider: () -> LiveSessionPhase,
     private val sessionProvider: () -> LiveRealtimeSession?,
     private val flushTranscripts: () -> Unit,
+    private val beforeActiveSend: () -> Unit = {},
     private val persistUserMessageOnce: (String) -> Unit,
     private val onAcceptedTurn: (String) -> Unit,
     private val onActiveDelivered: (String) -> Unit,
@@ -290,6 +291,7 @@ internal class LiveUserTextDeliverer(
                     enqueueWhileConnecting(clean)
                     return
                 }
+                beforeActiveSend()
                 if (!session.sendUserText(clean, turnComplete = true)) {
                     throw PersonalSystemException("live_send_failed", onSendFailedMessage())
                 }
@@ -511,6 +513,7 @@ class PersonalLiveRuntime internal constructor(
         phaseProvider = { _uiState.value.phase },
         sessionProvider = { currentSession },
         flushTranscripts = ::flushPendingTranscripts,
+        beforeActiveSend = { turnCoordinator.flushSilentContextIfNeeded() },
         persistUserMessageOnce = { clean -> agent.recordLiveMessage("user", clean) },
         onAcceptedTurn = { clean ->
             touchInteraction()
@@ -1030,16 +1033,23 @@ class PersonalLiveRuntime internal constructor(
                     searchEnabled = searchEnabled,
                     noticesEnabled = noticesEnabled,
                 )
+                val sessionTools = PersonalLiveTools.toolsForMode(
+                    searchEnabled = searchEnabled,
+                    noticesEnabled = noticesEnabled,
+                )
+                val (compressionTriggerTokens, compressionTargetTokens) = PersonalLiveTools.computeSlidingWindowTokens(
+                    systemPrompt = systemPrompt,
+                    tools = sessionTools,
+                )
                 val setup = LiveSessionConfig(
                     model = creds.model,
                     systemInstruction = systemPrompt,
                     voiceName = creds.voiceName,
-                    tools = PersonalLiveTools.toolsForMode(
-                        searchEnabled = searchEnabled,
-                        noticesEnabled = noticesEnabled,
-                    ),
+                    tools = sessionTools,
                     resumptionHandle = effectiveHandle,
                     enableSlidingWindow = true,
+                    compressionTriggerTokens = compressionTriggerTokens,
+                    compressionTargetTokens = compressionTargetTokens,
                     enableTranscription = true,
                     includeNonBlockingBehavior = includeNonBlockingFlag && caps.supportsNonBlockingTools,
                 )
@@ -1158,6 +1168,7 @@ class PersonalLiveRuntime internal constructor(
                                 touchInteraction()
                                 cancelSubtitleClearJob()
                                 turnCoordinator.onUserSpeechActivity()
+                                turnCoordinator.flushSilentContextIfNeeded()
                                 val assistantActiveNow = synchronized(this@PersonalLiveRuntime) {
                                     assistantEmittedInCurrentTurn || assistantTurnBuffer.isNotEmpty()
                                 }
@@ -1192,6 +1203,7 @@ class PersonalLiveRuntime internal constructor(
                                 userSpeechIdleJob = null
                                 touchInteraction()
                                 cancelSubtitleClearJob()
+                                turnCoordinator.flushSilentContextIfNeeded()
                                 val assistantActiveNow = synchronized(this@PersonalLiveRuntime) {
                                     assistantEmittedInCurrentTurn || assistantTurnBuffer.isNotEmpty()
                                 }

@@ -274,6 +274,7 @@ class LiveTurnCoordinator(
 ) {
     private val lock = Any()
     private val queue = ArrayDeque<LiveAsyncEvent>()
+    private var pendingSilentContext: LiveAsyncEvent? = null
     private val activeToolCalls = AtomicInteger(0)
 
     @Volatile private var lastAssistantAudioAtMs: Long = 0L
@@ -359,14 +360,22 @@ class LiveTurnCoordinator(
 
     fun hasPendingEvents(): Boolean = synchronized(lock) { queue.isNotEmpty() }
 
+    fun hasPendingSilentContext(): Boolean = synchronized(lock) { pendingSilentContext != null }
+
     fun enqueue(event: LiveAsyncEvent) {
         synchronized(lock) {
+            if (!event.triggerResponse) {
+                pendingSilentContext = event
+                return
+            }
             if (event is LiveAsyncEvent.UserTouchGuidance) {
+                pendingSilentContext = null
                 val it = queue.iterator()
                 while (it.hasNext()) {
                     if (it.next() is LiveAsyncEvent.UserTouchGuidance) it.remove()
                 }
             } else if (event is LiveAsyncEvent.StageGoalFinished) {
+                pendingSilentContext = null
                 val it = queue.iterator()
                 while (it.hasNext()) {
                     if (it.next() is LiveAsyncEvent.StageGoalFinished) it.remove()
@@ -389,10 +398,35 @@ class LiveTurnCoordinator(
     }
 
     /**
+     * 在机主重新开口说话或发送打字消息前，将驻留的最新单槽静默界面状态（若有）一次性冲刷至会话，
+     * 避免机主静默连刷屏幕期间不断向服务端追加中间态文本。
+     */
+    fun flushSilentContextIfNeeded(): Boolean {
+        val session = sessionProvider() ?: return false
+        val silent = synchronized(lock) {
+            val cur = pendingSilentContext ?: return false
+            pendingSilentContext = null
+            cur
+        }
+        return if (session.sendContextUpdate(silent.buildPrompt(), triggerResponse = false)) {
+            onDelivered()
+            true
+        } else {
+            synchronized(lock) {
+                if (pendingSilentContext == null) {
+                    pendingSilentContext = silent
+                }
+            }
+            false
+        }
+    }
+
+    /**
      * 当机主下达新的手机屏幕指令抢占虚拟屏轨道时，立即清空尚未投递的旧虚拟屏阶段结果与手动触控缓存，防止过期状态播报。
      */
     fun cancelPendingStageEvents() {
         synchronized(lock) {
+            pendingSilentContext = null
             val it = queue.iterator()
             while (it.hasNext()) {
                 val item = it.next()
@@ -405,6 +439,7 @@ class LiveTurnCoordinator(
 
     fun clear() {
         synchronized(lock) {
+            pendingSilentContext = null
             queue.clear()
             pumpJob?.cancel()
             pumpJob = null
@@ -462,17 +497,27 @@ class LiveTurnCoordinator(
 
     private fun drainBatch(): List<LiveAsyncEvent> = synchronized(lock) {
         if (queue.isEmpty()) return emptyList()
-        val out = ArrayList<LiveAsyncEvent>(queue.size)
+        val silent = pendingSilentContext
+        pendingSilentContext = null
+        val out = ArrayList<LiveAsyncEvent>(queue.size + (if (silent != null) 1 else 0))
         while (queue.isNotEmpty()) {
             queue.pollFirst()?.let { out += it }
+        }
+        if (silent != null && out.none { it is LiveAsyncEvent.StageGoalFinished }) {
+            out += silent
         }
         out
     }
 
     private fun requeueFront(batch: List<LiveAsyncEvent>) = synchronized(lock) {
         for (i in batch.indices.reversed()) {
+            val item = batch[i]
+            if (!item.triggerResponse) {
+                if (pendingSilentContext == null) pendingSilentContext = item
+                continue
+            }
             if (queue.size >= MAX_QUEUE_SIZE) break
-            queue.addFirst(batch[i])
+            queue.addFirst(item)
         }
     }
 

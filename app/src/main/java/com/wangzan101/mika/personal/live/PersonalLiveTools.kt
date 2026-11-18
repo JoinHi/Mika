@@ -1,5 +1,6 @@
 package com.wangzan101.mika.personal.live
 
+import com.wangzan101.mika.core.agent.TokenEstimate
 import com.wangzan101.mika.core.live.LiveSessionPolicy
 import com.wangzan101.mika.core.live.LiveToolBehavior
 import com.wangzan101.mika.core.live.LiveToolSpec
@@ -18,6 +19,27 @@ object PersonalLiveTools {
     const val IDLE_TIMEOUT_MS = LiveSessionPolicy.IDLE_AUTO_HANGUP_MS
     const val RESUMPTION_HANDLE_MAX_AGE_MS = 9 * 60_000L
     const val UNANSWERED_TURN_RECOVERY_WINDOW_MS = 45_000L
+    const val MIN_SLIDING_TARGET_TOKENS = 8_000L
+    const val SLIDING_ACTIVE_HEADROOM_TOKENS = 3_500L
+    const val SLIDING_TRIGGER_MARGIN_TOKENS = 6_500L
+
+    /**
+     * 按当前会话固定前缀（`systemInstruction` + 工具 Schema）动态计算 Gemini Live 服务端滑窗阈值（`triggerTokens` to `targetTokens`）：
+     * - 确保 `targetTokens` 始终大于永不裁剪的系统前缀 + 活跃话轮余量，防止长记忆场景下每轮反复触发压缩抖动；
+     * - 同时将滚动累积的音频、视觉帧与工具回执严格限制在数千 token 内，避免堆到默认 80% 巨型窗口上限。
+     */
+    fun computeSlidingWindowTokens(
+        systemPrompt: String,
+        tools: List<LiveToolSpec>,
+    ): Pair<Long, Long> {
+        val prefixTokens = TokenEstimate.of(systemPrompt).toLong() +
+            tools.sumOf { t ->
+                TokenEstimate.of(t.spec.name + t.spec.description + t.spec.parametersJsonSchema).toLong()
+            }
+        val target = maxOf(MIN_SLIDING_TARGET_TOKENS, prefixTokens + SLIDING_ACTIVE_HEADROOM_TOKENS)
+        val trigger = target + SLIDING_TRIGGER_MARGIN_TOKENS
+        return trigger to target
+    }
 
     const val QUICK_PHONE_ACT_NAME = "quick_phone_act"
     const val SMART_PHONE_GOAL_NAME = "smart_phone_goal"

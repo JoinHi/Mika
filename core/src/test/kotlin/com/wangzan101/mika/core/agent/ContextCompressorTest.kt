@@ -364,4 +364,44 @@ class ContextCompressorTest {
         val c = ContextCompressor(TOOLS, diffScreens = true).compress(h, contextTokens = 10_000)
         return c.foldedSteps to c.messages.flatMap { it.parts }.filterIsInstance<Part.ToolResult>().map { it.content }
     }
+
+    @Test fun compactStepWindowFoldsShortSubagentLoopStripsAnchorImageAndPreservesDiffBase() {
+        val compressor = ContextCompressor(TOOLS, keepRecent = 1, diffScreens = true)
+        val userGoal = Message(Role.User, listOf(Part.Text("在淘宝搜蓝牙耳机并筛选销量")), Author.User)
+        val step1 = listOf(
+            Message(Role.Assistant, listOf(Part.ToolCall("s1", "phone_list_elements", "{}")), Author.Mika),
+            Message(Role.Tool, listOf(Part.ToolResult("s1", """{"ok":true,"snapshotId":"p1","elements":[{"ref":"@e1","name":"搜索"}]}""", false)), Author.Mika),
+            Message(Role.User, listOf(Part.Text("初始画面："), Part.Image("aGVsbG8=", screenshotId = 1)), Author.Mika),
+        )
+
+        // 1. 仅首轮读屏：保留首屏元素与首张图
+        val afterStep1 = compressor.compactStepWindow(listOf(userGoal) + step1, keepRecent = 1, maxImages = 1)
+        assertEquals(1, afterStep1.messages.sumOf { m -> m.parts.count { it is Part.Image } })
+        assertEquals(setOf("p1"), visibleReads(afterStep1.messages))
+
+        // 2. 第 2 轮返回基于 p1 的增量 diff（未附新图）：保留 p1 的元素表作 base，但必须剥离第 1 轮已过期的旧截图（解锁无图 Light 路由）
+        val step2Diff = listOf(
+            Message(Role.Assistant, listOf(Part.ToolCall("s2", "phone_tap", """{"ref":"@e1","snapshotId":"p1"}""")), Author.Mika),
+            Message(Role.Tool, listOf(Part.ToolResult("s2", """{"ok":true,"screen":{"snapshotId":"p2","base":"p1","full":false,"added":[]}}""", false)), Author.Mika),
+        )
+        val afterStep2 = compressor.compactStepWindow(listOf(userGoal) + step1 + step2Diff, keepRecent = 1, maxImages = 1)
+        assertEquals("Stale anchor screenshot must be stripped once a newer step has run", 0, afterStep2.messages.sumOf { m -> m.parts.count { it is Part.Image } })
+        assertEquals(setOf("p1", "p2"), visibleReads(afterStep2.messages))
+
+        // 3. 第 3 轮产生自包含的新全量屏幕并附带最新截图：前两轮全部折成一行步骤摘要，仅留最新 1 轮与最新 1 张图
+        val step3Full = listOf(
+            Message(Role.Assistant, listOf(Part.ToolCall("s3", "phone_type_text", """{"text":"蓝牙耳机"}""")), Author.Mika),
+            Message(Role.Tool, listOf(Part.ToolResult("s3", """{"ok":true,"screen":{"snapshotId":"p3","full":true,"elements":[{"ref":"@e9","name":"销量优先"}]}}""", false)), Author.Mika),
+            Message(Role.User, listOf(Part.Text("当前画面："), Part.Image("d29ybGQ=", screenshotId = 3)), Author.Mika),
+        )
+        val afterStep3 = compressor.compactStepWindow(listOf(userGoal) + step1 + step2Diff + step3Full, keepRecent = 1, maxImages = 1)
+        assertEquals(2, afterStep3.foldedSteps)
+        assertEquals(1, toolRounds(afterStep3.messages))
+        val imagesAfter3 = afterStep3.messages.flatMap { it.parts }.filterIsInstance<Part.Image>()
+        assertEquals(1, imagesAfter3.size)
+        assertEquals(3, imagesAfter3.single().screenshotId)
+        assertEquals(setOf("p3"), visibleReads(afterStep3.messages))
+        val foldedText = summary(afterStep3.messages)!!
+        assertTrue("Step 1 phone_list_elements" in foldedText && "Step 2 phone_tap" in foldedText)
+    }
 }

@@ -1154,12 +1154,19 @@ class LiveDirectPhoneController internal constructor(
                         break
                     }
                     recordCompletedStep(callTag, index, op)
+                    val hasRemainingSteps = index < normalized.lastIndex
                     if (content["app_switched"] != null) {
-                        stopReason = "app_switched"
-                        break
+                        if (hasRemainingSteps) {
+                            stopReason = "app_switched"
+                            stopMessage = "前 ${index + 1}/${normalized.size} 步已执行生效；因前台应用已切换，剩余步骤已停下，请结合当前界面决定后续操作，切勿重复执行已完成的步骤。"
+                            break
+                        }
                     }
                     if (content["opened"] != null) {
                         stopReason = "opened_elsewhere"
+                        if (hasRemainingSteps) {
+                            stopMessage = "前 ${index + 1}/${normalized.size} 步已执行；目标已在其他界面打开，剩余步骤未继续。"
+                        }
                         break
                     }
                     val screenObj = content["screen"] as? JsonObject
@@ -1168,8 +1175,11 @@ class LiveDirectPhoneController internal constructor(
                         break
                     }
                     if (screenObj?.get("imageReason") != null) {
-                        stopReason = "screen_needs_review"
-                        break
+                        if (hasRemainingSteps) {
+                            stopReason = "screen_needs_review"
+                            stopMessage = "前 ${index + 1}/${normalized.size} 步已执行生效；因新页面含自绘/复杂视图已提前停下并附带画面，请结合画面继续剩余步骤，切勿重复执行已完成的步骤。"
+                            break
+                        }
                     }
                 }
                 is ActionOutcome.Refused -> {
@@ -1192,7 +1202,8 @@ class LiveDirectPhoneController internal constructor(
         }
 
         currentCoroutineContext().ensureActive()
-        if (!skipFinalRead && warm.shell.asBinder().isBinderAlive) {
+        val needsFinalRead = finalScreen == null || finalScreen?.get("elements") !is JsonArray
+        if (!skipFinalRead && needsFinalRead && warm.shell.asBinder().isBinderAlive) {
             val readOut = runSuspendOrNull {
                 executor.run(
                     Part.ToolCall("live_${callTag}_final_read", "phone_list_elements", "{}"),
@@ -1213,7 +1224,8 @@ class LiveDirectPhoneController internal constructor(
         val completedCount = steps.count { it["ok"] == JsonPrimitive(true) }
         val ok = stopReason == null
         val lastOpWasObserve = normalized.lastOrNull()?.string("op") == "observe"
-        val compact = finalScreen?.let { compactScreen(it, slimSuccess = ok && !lastOpWasObserve) }
+        val hasImageReason = finalScreen?.get("imageReason") != null
+        val compact = finalScreen?.let { compactScreen(it, slimSuccess = ok && !lastOpWasObserve && !hasImageReason) }
         val appGuide = if (!skipFinalRead) warm.consumeCompactAppGuideOnce(_foregroundPackage.value) else null
         val forceObserveFrame = lastOpWasObserve && finalScreen?.get("protected") != JsonPrimitive(true)
         val jpeg = if (
@@ -2574,6 +2586,9 @@ class LiveDirectPhoneController internal constructor(
         internal const val MAX_SLIM_INTERACTIVE_IN_SUMMARY = 14
         internal const val MAX_VISIBLE_TEXT_IN_SUMMARY = 20
         internal const val MAX_SLIM_VISIBLE_TEXT_IN_SUMMARY = 12
+        internal const val BOTTOM_BAR_MIN_CENTER_Y = 840
+        internal const val MAX_BOTTOM_BAR_RESERVE = 8
+        internal const val MAX_SLIM_BOTTOM_BAR_RESERVE = 5
         private const val MAX_UNLABELED_ICONS_IN_SUMMARY = 4
         internal const val MAX_INLINE_APP_GUIDE_CHARS = 320
         private const val LIVE_ROUTE_MATCH_TIMEOUT_MS = 3_000L
@@ -2693,14 +2708,23 @@ class LiveDirectPhoneController internal constructor(
         private fun normalizeAppKey(raw: String): String =
             raw.trim().lowercase().replace(" ", "").replace("　", "")
 
+        private class SummaryCandidate(
+            val formatted: String,
+            val isBottomBar: Boolean,
+            val isUnlabeledIcon: Boolean,
+        )
+
         /**
          * 面向实时语音主模型的紧凑界面摘要：
          * 剥离原始 `elements` 树中的 `@eN`、`bounds`、长包名 `resourceId` 等语音模型用不上的高频 JSON 字段，
-         * 仅保留去重后的核心交互标签与可见文字，避免多轮对话在服务端 WebSocket 窗口内堆积数千 token 的旧布局树。
+         * 仅保留去重后的核心交互标签与可见文字，并为屏幕底部常驻操作栏（如「加入购物车」「立即购买」「发送」及底部导航）预留名额，
+         * 避免长列表截断导致底部核心按钮丢失或服务端 WebSocket 窗口堆积数千 token 的旧布局树。
          */
         internal fun compactScreen(screen: JsonObject, slimSuccess: Boolean = false): JsonObject = buildJsonObject {
             val interactiveCap = if (slimSuccess) MAX_SLIM_INTERACTIVE_IN_SUMMARY else MAX_INTERACTIVE_IN_SUMMARY
             val textCap = if (slimSuccess) MAX_SLIM_VISIBLE_TEXT_IN_SUMMARY else MAX_VISIBLE_TEXT_IN_SUMMARY
+            val bottomReserveCap = if (slimSuccess) MAX_SLIM_BOTTOM_BAR_RESERVE else MAX_BOTTOM_BAR_RESERVE
+            val viewportHeight = (screen["viewport"] as? JsonObject)?.integer("height")
             (screen["currentApp"] as? JsonPrimitive)?.contentOrNull?.let { put("currentApp", it) }
             (screen["protected"] as? JsonPrimitive)?.booleanOrNull?.let { if (it) put("protected", true) }
             (screen["readable"] as? JsonPrimitive)?.booleanOrNull?.let { put("readable", it) }
@@ -2710,10 +2734,9 @@ class LiveDirectPhoneController internal constructor(
             val seenLabels = LinkedHashSet<String>()
             (screen["elements"] as? JsonArray)?.let { elements ->
                 put("elementCount", elements.size)
-                val items = ArrayList<JsonPrimitive>(minOf(elements.size, interactiveCap))
-                var unlabeledIcons = 0
+                val candidates = ArrayList<SummaryCandidate>(elements.size)
+                val candidateSeen = HashSet<String>(elements.size)
                 for (raw in elements) {
-                    if (items.size >= interactiveCap) break
                     val obj = raw as? JsonObject ?: continue
                     val role = obj.string("role").orEmpty()
                     val isEditable = role.contains("edit", ignoreCase = true) ||
@@ -2721,25 +2744,63 @@ class LiveDirectPhoneController internal constructor(
                         role.contains("textbox", ignoreCase = true) ||
                         obj.boolean("hint") == true
                     val rawName = obj.string("name")?.replace('\n', ' ')?.trim().orEmpty()
+                    var isUnlabeledIcon = false
                     val formatted = if (rawName.isNotEmpty()) {
                         val clipped = rawName.take(80)
                         if (isEditable) "[输入] $clipped" else clipped
                     } else if (isEditable) {
                         "[输入框]"
-                    } else if (unlabeledIcons < MAX_UNLABELED_ICONS_IN_SUMMARY) {
+                    } else {
                         val coords = extractElementCenterCoords(obj)
                         val shortId = obj.string("resourceId")?.substringAfterLast('/')?.take(24)
                         if (coords != null) {
-                            unlabeledIcons++
+                            isUnlabeledIcon = true
                             if (!shortId.isNullOrEmpty()) "[图标:$shortId @$coords]" else "[图标 @$coords]"
                         } else {
                             null
                         }
-                    } else {
-                        null
                     } ?: continue
-                    if (seenLabels.add(formatted)) {
-                        items += JsonPrimitive(formatted)
+                    if (!candidateSeen.add(formatted)) continue
+                    val normY = extractNormalizedCenterY(obj, viewportHeight)
+                    val isBottomBar = normY != null && normY >= BOTTOM_BAR_MIN_CENTER_Y
+                    candidates += SummaryCandidate(
+                        formatted = formatted,
+                        isBottomBar = isBottomBar,
+                        isUnlabeledIcon = isUnlabeledIcon,
+                    )
+                }
+
+                val reserved = BooleanArray(candidates.size)
+                var reservedCount = 0
+                for (i in candidates.lastIndex downTo 0) {
+                    if (reservedCount >= bottomReserveCap) break
+                    val c = candidates[i]
+                    if (c.isBottomBar && !c.isUnlabeledIcon) {
+                        reserved[i] = true
+                        reservedCount++
+                    }
+                }
+
+                var remainingReserved = reservedCount
+                val items = ArrayList<JsonPrimitive>(minOf(candidates.size, interactiveCap))
+                var unlabeledIcons = 0
+                for (i in candidates.indices) {
+                    val c = candidates[i]
+                    if (reserved[i]) {
+                        remainingReserved--
+                        if (items.size < interactiveCap) {
+                            seenLabels.add(c.formatted)
+                            items += JsonPrimitive(c.formatted)
+                        }
+                    } else {
+                        val nonReservedBudget = interactiveCap - items.size - remainingReserved
+                        if (nonReservedBudget <= 0) continue
+                        if (c.isUnlabeledIcon) {
+                            if (unlabeledIcons >= MAX_UNLABELED_ICONS_IN_SUMMARY) continue
+                            unlabeledIcons++
+                        }
+                        seenLabels.add(c.formatted)
+                        items += JsonPrimitive(c.formatted)
                     }
                 }
                 if (items.isNotEmpty()) {
@@ -2765,6 +2826,25 @@ class LiveDirectPhoneController internal constructor(
                     put("visibleText", JsonArray(texts))
                 }
             }
+        }
+
+        private fun extractNormalizedCenterY(obj: JsonObject, viewportHeight: Int?): Int? {
+            (obj["center"] as? JsonObject)?.integer("y")?.let { return it }
+            val b = obj["bounds"] as? JsonArray
+            if (b != null && b.size >= 4) {
+                val t = (b[1] as? JsonPrimitive)?.intOrNull
+                val bot = (b[3] as? JsonPrimitive)?.intOrNull
+                if (t != null && bot != null) {
+                    val midY = (t + bot) / 2
+                    return when {
+                        viewportHeight != null && viewportHeight > 0 ->
+                            ((midY.toLong() * 1000L) / viewportHeight.toLong()).toInt().coerceIn(0, 999)
+                        bot <= 1000 -> midY
+                        else -> null
+                    }
+                }
+            }
+            return null
         }
 
         private fun extractElementCenterCoords(obj: JsonObject): String? {

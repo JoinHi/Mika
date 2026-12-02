@@ -8,7 +8,7 @@
 - `core/live/GeminiLiveProtocol.kt` 与 `core/live/GeminiLiveClient.kt` 实现 Gemini BidiGenerateContent 协议编解码、模型列表分页拉取与 WebSocket 收发。客户端经 `ApiKeyText` 校验请求头合法性并复用宿主连接池，入站控制事件与音频分片分离计数（拥塞时仅丢弃排队音频，绝不丢弃控制、转写、工具调用或用量帧），并对出站媒体载荷设上限。
 - `core/live/LiveTurnCoordinator.kt` 纯函数协调插话窗口、后台任务完成/审批通知注入与静默挂断策略（`LiveSessionPolicy`），按事件 `triggerResponse` 区分**主动开口播报**与**静默上下文同步**（机主在虚拟屏手动滑动/点按默认只静默刷新经 `Untrusted` 包裹的文本界面摘要，不抢麦插话、不堆积截图），并仅在主动播报且会话声明 `supportsVisualFrames` 时附带 JPEG 视频帧。
 - `app/personal/live/PersonalLiveRuntime.kt` 为每次通话创建独立的会话协程作用域，集中管理连接重连、外部来电/VoIP 占线暂挂与恢复、焦点屏幕感知截屏（前台虚拟屏已展示时优先经 `AndroidScreen` 可服务帧守卫零 OCR 读取虚拟屏画面）、`UsageLedger` 用量落盘及每日预算门禁。
-- `LiveSessionToolTracker` 按调用 ID 追踪在途工具协程：收到取消帧时立即中断对应协程、跳过尚未启动的排队调用并抑制已取消调用的回包，已完成动作的记录予以保留。
+- `LiveSessionToolTracker` 按调用 ID 追踪在途工具协程：收到取消帧时立即中断对应协程、跳过尚未启动的排队调用并抑制已取消调用的回包，已完成动作的记录予以保留；存在待发送视觉帧时严格先发送 `videoJpeg` 再回传 `toolResponse`，并配合 `LiveTurnToolGuard` 对单轮未回复话轮内的连续手机操控次数、连续滑动次数与无变化重复动作施加硬上限。
 - `LiveUserTextDeliverer` 统一处理通话期间的文字输入：连接或重连窗口内单次落盘并排队冲刷；发送失败或电话暂挂时直接抛错，不退回普通文字模型重复落盘。
 - `app/personal/live/LiveDuplexAudioEngine.kt` 与 `app/personal/live/PersonalLiveService.kt` 管理全双工采集播放、蓝牙通信路由、硬件回声消除与前台服务常驻，原生音频句柄由各自采集/播放读写协程在退出时释放。
 
@@ -16,7 +16,7 @@
 
 Mika Live 以同步音频流 `< 800ms` 硬实时红线隔离「快反射同步轨」与「非阻塞虚拟屏代理轨」，严格保证同一时刻只有一个控制回路主导屏幕：
 
-- **快反射同步轨（`quick_phone_act`，严格零云端大模型、零本地 OCR）**：1–12 步确定性手机动作（启动应用、`open_link` 深链与安卓子设置直达、点击、输入、滚动、返回、`observe` 画面观察）由 `app/personal/live/LiveDirectPhoneController.kt` 在常驻实时虚拟屏上使用 `app/cap/phone/a11y/PhoneWaitProfile.kt` 的 `TURBO` 等待配置执行。候选控件消歧仅允许亚秒级 Jev（`LIVE_FAST_DISAMBIG_TIMEOUT_MS`）选点；无论成功或未命中均保留完整 72 元素摘要并在密集页、`observe` 及未命中时直接附带虚拟屏 JPEG 返回 Gemini Live，由多模态语音模型看图单跳决策；首次打开应用时附带精简指南与已解锁深链摘要。
+- **快反射同步轨（`quick_phone_act`，严格零云端大模型、零本地 OCR）**：1–12 步确定性手机动作（启动应用、`open_link` 深链与安卓子设置直达、点击、输入、滚动、返回、`observe` 画面观察）由 `app/personal/live/LiveDirectPhoneController.kt` 在常驻实时虚拟屏上使用 `app/cap/phone/a11y/PhoneWaitProfile.kt` 的 `TURBO` 等待配置执行。候选控件消歧仅允许亚秒级 Jev（`LIVE_FAST_DISAMBIG_TIMEOUT_MS`）选点；回执摘要自动为屏幕底部常驻操作栏（如加购、购买、发送及底部导航）预留名额，仅在存在未执行的后续复合步骤时才因切应用或复杂视图提前停下，并在复杂/稀疏视图、`observe` 及未命中时附带虚拟屏 JPEG 返回 Gemini Live；首次打开应用时附带精简指南与已解锁深链摘要。
 - **非阻塞虚拟屏代理轨（`smart_phone_goal` / `LiveDirectPhoneController.startAsyncGoal` + `app/personal/live/LiveSmartPhoneRunner.kt`）**：面向跨多页筛选比对、滚轮调参（`phone_set_wheel`）等复杂目标。调用后毫秒级立即返回 `running_on_stage` 让语音模型先自然开口应答，后台在同一常驻虚拟屏热会话串接 `RouteMatcher` + `Replayer` 经验路线回放与 `ModelRouter`（`Main`/`Light` + `KnowledgeStore` + 个人经验笔记 + `GuideCatalog` + `VisionService`），跑通后经 `RouteRecorder` 自动沉淀到 `FileRouteStore`，并向 `LiveTurnCoordinator` 投递 `StageGoalFinished` 在静默窗口播报结果；机主中途下达新屏幕指令时原子抢占取消并清理未投递旧阶段事件。
 - **高频系统能力与双路扩展路由（`app/personal/live/LiveExtendedToolRouter.kt`）**：
   - `set_alarm_or_timer` 直连系统闹钟与倒计时能力（`phone_set_alarm`、`phone_set_timer`、`phone_show_alarms`，静默创建不弹虚拟屏）；

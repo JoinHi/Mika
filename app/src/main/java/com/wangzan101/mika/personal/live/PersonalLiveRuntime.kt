@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import androidx.core.content.ContextCompat
 import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.R
@@ -75,6 +76,7 @@ import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -240,11 +242,199 @@ internal class LiveSessionToolTracker {
             }
         }
 
-        if (responses.isNotEmpty() && session.sendToolResponses(responses)) {
-            turnCoordinator.onToolResponseSent()
+        if (responses.isNotEmpty()) {
             if (latestDeferredJpeg != null && session.capabilities.supportsVisualFrames) {
                 session.sendVideoJpeg(latestDeferredJpeg)
             }
+            if (session.sendToolResponses(responses)) {
+                turnCoordinator.onToolResponseSent()
+            }
+        }
+    }
+}
+
+/**
+ * 单轮用户指令周期内的工具步数与重复动作门禁：
+ * Gemini Live 原生音频流在收到 `toolResponse` 后会立即在服务端继续生成，若模型不发出 `TurnComplete` 也不开口应答，
+ * 可能针对同一句语音指令无限串联 `quick_phone_act`（如反复下滑长页面或重复执行刚完成的动作）。
+ * 本门禁仅限制单轮未回复周期；每当机主说出新指令、输入新文字、完成一次正常语音应答、点击审批卡片或手动触控虚拟屏时立即重置。
+ */
+internal class LiveTurnToolGuard(
+    private val maxPhoneCallsPerTurn: Int = MAX_PHONE_CALLS_PER_USER_TURN,
+    private val maxConsecutiveScrollCalls: Int = MAX_CONSECUTIVE_SCROLL_CALLS_PER_TURN,
+    private val maxTotalCallsPerTurn: Int = MAX_TOTAL_TOOL_CALLS_PER_USER_TURN,
+) {
+    private val lock = Any()
+    private var totalCallsInTurn = 0
+    private var phoneCallsInTurn = 0
+    private var consecutiveScrollCalls = 0
+    private var lastCommandSignature: String? = null
+    private var lastScreenSignature: String? = null
+    private var lastStopReason: String? = null
+    private var lastCallOk: Boolean = false
+    private var sameUnchangedRepeats = 0
+
+    fun reset() {
+        synchronized(lock) {
+            totalCallsInTurn = 0
+            phoneCallsInTurn = 0
+            consecutiveScrollCalls = 0
+            lastCommandSignature = null
+            lastScreenSignature = null
+            lastStopReason = null
+            lastCallOk = false
+            sameUnchangedRepeats = 0
+        }
+    }
+
+    fun hasExecutedToolsInTurn(): Boolean = synchronized(lock) { totalCallsInTurn > 0 }
+
+    fun checkBeforeCall(toolName: String, args: JsonObject): JsonObject? {
+        if (toolName == "cancel_task" || toolName == PersonalLiveTools.STEER_OR_CANCEL_THINK_NAME) {
+            return null
+        }
+        synchronized(lock) {
+            totalCallsInTurn++
+            if (totalCallsInTurn > maxTotalCallsPerTurn) {
+                return buildBlockedPayload(
+                    status = "turn_step_limit_reached",
+                    message = "当前单轮语音指令连续调用工具已达上限（$maxTotalCallsPerTurn 次）。请立即停止调用任何工具，直接开口向机主汇报目前已完成的进展或询问下一步。",
+                )
+            }
+
+            when (toolName) {
+                PersonalLiveTools.QUICK_PHONE_ACT_NAME -> {
+                    val commands = args["commands"] as? JsonArray ?: JsonArray(emptyList())
+                    if (commands.isNotEmpty() && !LiveDirectDecision.isPassiveObservationOnly(commands)) {
+                        phoneCallsInTurn++
+                        if (phoneCallsInTurn > maxPhoneCallsPerTurn) {
+                            return buildBlockedPayload(
+                                status = "turn_step_limit_reached",
+                                message = "当前单轮语音指令已连续执行 $maxPhoneCallsPerTurn 次手机操控。请立即停止调用工具，直接开口向机主汇报当前页面情况或询问下一步，切勿继续滑动或重复点击。",
+                            )
+                        }
+                        val cmdSig = normalizeCommandsSignature(commands)
+                        if (cmdSig.isNotEmpty() && cmdSig == lastCommandSignature) {
+                            if (isSingleShotOpenOp(commands) && lastCallOk) {
+                                return buildBlockedPayload(
+                                    status = "already_executed_in_turn",
+                                    message = "同一轮内刚刚已成功打开该目标，请勿重复调用；请直接向机主反馈或基于当前界面执行下一步。",
+                                )
+                            }
+                            if (lastStopReason in NON_RETRYABLE_SAME_CMD_REASONS) {
+                                return buildBlockedPayload(
+                                    status = "repeated_action_no_effect",
+                                    message = "同一轮内刚刚已尝试过完全相同的操作且未生效（原因：$lastStopReason），原样重试仍会失败。请立即停止重复调用，直接向机主说明情况或改用界面上可见的准确控件。",
+                                )
+                            }
+                            if (sameUnchangedRepeats >= 1) {
+                                return buildBlockedPayload(
+                                    status = "repeated_action_no_effect",
+                                    message = "同一轮内已连续执行完全相同的操作但界面没有任何变化。请立即停止调用工具，直接开口向机主汇报当前界面状态。",
+                                )
+                            }
+                        }
+                        if (isScrollOnlyOp(commands)) {
+                            consecutiveScrollCalls++
+                            if (consecutiveScrollCalls > maxConsecutiveScrollCalls) {
+                                return buildBlockedPayload(
+                                    status = "repeated_scroll_limit_reached",
+                                    message = "当前单轮语音指令已连续滑动页面 $maxConsecutiveScrollCalls 次仍未停下。请立即停止滑动和调用工具，直接开口向机主说明当前页面看到的内容或询问下一步。",
+                                )
+                            }
+                        } else {
+                            consecutiveScrollCalls = 0
+                        }
+                    }
+                }
+                PersonalLiveTools.SMART_PHONE_GOAL_NAME, "delegate_task" -> {
+                    phoneCallsInTurn++
+                    consecutiveScrollCalls = 0
+                    if (phoneCallsInTurn > maxPhoneCallsPerTurn) {
+                        return buildBlockedPayload(
+                            status = "turn_step_limit_reached",
+                            message = "当前单轮语音指令已连续执行 $maxPhoneCallsPerTurn 次手机操控。请立即停止调用工具，直接开口向机主汇报当前进展。",
+                        )
+                    }
+                }
+            }
+            return null
+        }
+    }
+
+    fun recordPhoneActOutcome(commands: JsonArray, ok: Boolean, payload: JsonObject) {
+        if (commands.isEmpty() || LiveDirectDecision.isPassiveObservationOnly(commands)) return
+        val cmdSig = normalizeCommandsSignature(commands)
+        val screenSig = extractScreenSignature(payload)
+        val stopReason = payload["stop_reason"]?.jsonPrimitive?.contentOrNull
+        synchronized(lock) {
+            if (cmdSig.isNotEmpty() && cmdSig == lastCommandSignature && screenSig != null && screenSig == lastScreenSignature) {
+                sameUnchangedRepeats++
+            } else {
+                sameUnchangedRepeats = 0
+            }
+            lastCommandSignature = cmdSig
+            lastScreenSignature = screenSig
+            lastStopReason = stopReason
+            lastCallOk = ok
+        }
+    }
+
+    companion object {
+        internal const val MAX_PHONE_CALLS_PER_USER_TURN = 5
+        internal const val MAX_CONSECUTIVE_SCROLL_CALLS_PER_TURN = 3
+        internal const val MAX_TOTAL_TOOL_CALLS_PER_USER_TURN = 8
+
+        private val NON_RETRYABLE_SAME_CMD_REASONS = setOf(
+            "awaiting_ui_confirmation",
+            "user_touch_required",
+            "payment_requires_user_touch",
+            "target_not_found",
+            "app_access_denied",
+        )
+
+        private val SIGNATURE_KEYS = listOf(
+            "op", "appName", "packageName", "targetText", "resourceId", "text",
+            "direction", "amount", "x", "y", "uri", "settingsAction", "key",
+            "pressEnter", "whenText", "index", "cold",
+        )
+
+        private fun buildBlockedPayload(status: String, message: String): JsonObject = buildJsonObject {
+            put("ok", false)
+            put("status", status)
+            put("stop_further_tools", true)
+            put("message", message)
+        }
+
+        private fun isScrollOnlyOp(commands: JsonArray): Boolean =
+            commands.isNotEmpty() && commands.all { raw ->
+                val op = (raw as? JsonObject)?.get("op")?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+                op == "scroll" || op == "swipe"
+            }
+
+        private fun isSingleShotOpenOp(commands: JsonArray): Boolean =
+            commands.isNotEmpty() && commands.all { raw ->
+                val op = (raw as? JsonObject)?.get("op")?.jsonPrimitive?.contentOrNull?.trim()?.lowercase()
+                op == "launch" || op == "open_link"
+            }
+
+        internal fun normalizeCommandsSignature(commands: JsonArray): String =
+            commands.mapNotNull { raw ->
+                val obj = raw as? JsonObject ?: return@mapNotNull null
+                SIGNATURE_KEYS.mapNotNull { k ->
+                    val v = obj[k]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                    "$k=${v.lowercase()}"
+                }.takeIf { it.isNotEmpty() }?.joinToString(",")
+            }.joinToString("|")
+
+        private fun extractScreenSignature(payload: JsonObject): String? {
+            val screen = payload["screen"] as? JsonObject ?: return null
+            val app = screen["currentApp"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val count = screen["elementCount"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val interactive = (screen["interactive"] as? JsonArray)?.toString().orEmpty()
+            val visible = (screen["visibleText"] as? JsonArray)?.toString().orEmpty()
+            if (app.isEmpty() && count.isEmpty() && interactive.isEmpty() && visible.isEmpty()) return null
+            return "$app#$count#$interactive#$visible"
         }
     }
 }
@@ -409,13 +599,17 @@ class PersonalLiveRuntime internal constructor(
         onStatusHint = {},
     )
 
+    private val turnToolGuard = LiveTurnToolGuard()
+
     private val directPhone = LiveDirectPhoneController(
         app = app,
         scope = scope,
         onStageTouchMotion = { masked, capture ->
+            if (masked == MotionEvent.ACTION_UP) turnToolGuard.reset()
             touchCoordinator.onMotionAction(maskedAction = masked, captureAfterSettle = capture)
         },
         onStageDiscreteTouch = { capture ->
+            turnToolGuard.reset()
             touchCoordinator.onDiscreteAction(captureAfterSettle = capture)
         },
         waitProfileProvider = { effectiveWaitProfile() },
@@ -519,6 +713,7 @@ class PersonalLiveRuntime internal constructor(
             touchInteraction()
             turnCoordinator.onUserSpeechActivity()
             directPhone.onNewUserTurn()
+            turnToolGuard.reset()
             recordTurnUserUtterance(clean)
             recordRecentUserQuote(clean)
         },
@@ -657,6 +852,7 @@ class PersonalLiveRuntime internal constructor(
         userTextDeliverer.clear()
         turnCoordinator.clear()
         touchCoordinator.clear()
+        turnToolGuard.reset()
         synchronized(this) {
             userTurnBuffer.setLength(0)
             assistantTurnBuffer.setLength(0)
@@ -719,6 +915,7 @@ class PersonalLiveRuntime internal constructor(
         delegatedTaskStartedAt.clear()
         turnCoordinator.clear()
         touchCoordinator.clear()
+        turnToolGuard.reset()
         webSearchRunner.cancelAll()
         deepThinkRunner.cancelAll()
         scope.launch {
@@ -803,6 +1000,7 @@ class PersonalLiveRuntime internal constructor(
             _uiState.update { it.copy(statusHint = tr(R.string.confirmation_locked_hint)) }
             return
         }
+        turnToolGuard.reset()
         when (val src = prompt.source) {
             is LiveConfirmationSource.Direct -> {
                 scope.launch {
@@ -839,6 +1037,7 @@ class PersonalLiveRuntime internal constructor(
      */
     fun declineConfirmationFromUi(prompt: LiveConfirmationPrompt) {
         touchInteraction()
+        turnToolGuard.reset()
         when (val src = prompt.source) {
             is LiveConfirmationSource.Direct -> {
                 val declined = directPhone.declinePendingConfirmation(src.id) ?: return
@@ -867,6 +1066,7 @@ class PersonalLiveRuntime internal constructor(
         scope.launch {
             val session = currentSession ?: return@launch
             touchInteraction()
+            turnToolGuard.reset()
             val captured = captureMainScreenPayload()
             val result = captured.payload
             val status = (result["status"]?.jsonPrimitive?.contentOrNull).orEmpty()
@@ -1157,6 +1357,7 @@ class PersonalLiveRuntime internal constructor(
                                 turnCoordinator.onAssistantTurnBoundary()
                                 audioController.clearPlayback()
                                 clearCurrentTurnIntentState()
+                                turnToolGuard.reset()
                                 _uiState.update { it.copy(thinking = false) }
                                 if (commitAssistantTurnIfAny() || consumeAssistantEmittedFlag()) {
                                     clearPendingTurnRecovery()
@@ -1279,6 +1480,7 @@ class PersonalLiveRuntime internal constructor(
                                 _uiState.update { it.copy(thinking = false) }
                                 if (commitAssistantTurnIfAny() || consumeAssistantEmittedFlag()) {
                                     clearPendingTurnRecovery()
+                                    turnToolGuard.reset()
                                 }
                                 scheduleSubtitleClearAfterDrain(sessionScope)
                             }
@@ -1597,16 +1799,23 @@ class PersonalLiveRuntime internal constructor(
                     if (shouldBlockPhoneToolAsDiscussion(commands)) {
                         return ExecutedToolStep(buildDiscussOnlyPayload(), null)
                     }
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, null)
+                    }
                     turnCoordinator.cancelPendingStageEvents()
                     if (app.taskState.runs.value.isNotEmpty()) {
                         preemptRunningPhoneTasks()
                     }
                     val res = directPhone.act(commands, callTag = call.id)
+                    turnToolGuard.recordPhoneActOutcome(commands, res.ok, res.payload)
                     ExecutedToolStep(res.payload, null, deferredJpeg = res.jpegFrame)
                 }
                 PersonalLiveTools.SMART_PHONE_GOAL_NAME -> {
                     if (shouldBlockPhoneToolAsDiscussion(commands = null)) {
                         return ExecutedToolStep(buildDiscussOnlyPayload(), null)
+                    }
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, null)
                     }
                     val goal = str("goal")
                     val appName = str("appName").takeIf { it.isNotEmpty() }
@@ -1619,16 +1828,25 @@ class PersonalLiveRuntime internal constructor(
                     if (shouldBlockPhoneToolAsDiscussion(commands = null)) {
                         return ExecutedToolStep(buildDiscussOnlyPayload(), null)
                     }
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, null)
+                    }
                     val out = extendedToolRouter.executeSetAlarmOrTimer(call.args, callTag = call.id)
                     ExecutedToolStep(out, null)
                 }
                 PersonalLiveTools.NOTICES_READ_NAME -> {
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, null)
+                    }
                     val out = extendedToolRouter.executeNoticesRead(call.args, callTag = call.id)
                     ExecutedToolStep(out, null)
                 }
                 PersonalLiveTools.RUN_EXTENDED_TOOL_NAME -> {
                     if (shouldBlockPhoneToolAsDiscussion(commands = null)) {
                         return ExecutedToolStep(buildDiscussOnlyPayload(), LiveScheduling.WHEN_IDLE)
+                    }
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
                     }
                     val out = extendedToolRouter.executeExtendedToolForLive(
                         intent = str("intent"),
@@ -1639,11 +1857,17 @@ class PersonalLiveRuntime internal constructor(
                     ExecutedToolStep(out, LiveScheduling.WHEN_IDLE)
                 }
                 PersonalLiveTools.WEB_SEARCH_NAME -> {
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
+                    }
                     val query = str("query")
                     val count = call.args["count"]?.jsonPrimitive?.intOrNull
                     ExecutedToolStep(webSearchRunner.searchForLiveTool(query, count), LiveScheduling.WHEN_IDLE)
                 }
                 PersonalLiveTools.DEEP_THINK_NAME -> {
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
+                    }
                     val question = str("question")
                     val context = str("context")
                     ExecutedToolStep(deepThinkRunner.startThink(question, context, recentUserQuotesSnapshot()), LiveScheduling.WHEN_IDLE)
@@ -1661,6 +1885,9 @@ class PersonalLiveRuntime internal constructor(
                 "delegate_task" -> {
                     if (shouldBlockPhoneToolAsDiscussion(commands = null)) {
                         return ExecutedToolStep(buildDiscussOnlyPayload(), LiveScheduling.WHEN_IDLE)
+                    }
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
                     }
                     val goal = str("goal")
                     val title = str("title")
@@ -1684,6 +1911,7 @@ class PersonalLiveRuntime internal constructor(
                             ),
                         )
                         val res = directPhone.act(commands, callTag = call.id)
+                        turnToolGuard.recordPhoneActOutcome(commands, res.ok, res.payload)
                         if (res.completedSteps > 0 || res.ok) {
                             ExecutedToolStep(res.payload, null, deferredJpeg = res.jpegFrame)
                         } else {
@@ -1716,6 +1944,9 @@ class PersonalLiveRuntime internal constructor(
                     }
                 }
                 "revise_task" -> {
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
+                    }
                     val res = agent.reviseLiveTask(str("task_id"), str("instruction"))
                     ExecutedToolStep(
                         buildJsonObject {
@@ -1753,6 +1984,9 @@ class PersonalLiveRuntime internal constructor(
                     }
                 }
                 "answer_task" -> {
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
+                    }
                     val taskId = str("task_id")
                     val answer = str("answer")
                     require(answer.isNotBlank()) { "回答内容不能为空" }
@@ -1762,6 +1996,9 @@ class PersonalLiveRuntime internal constructor(
                     ExecutedToolStep(buildJsonObject { put("status", "answered") }, LiveScheduling.SILENT)
                 }
                 "inspect_task_screen" -> {
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
+                    }
                     val taskId = str("task_id")
                     val activeTask = agent.state.value.tasks.find { it.id == taskId && !it.terminal }
                         ?: agent.state.value.tasks.lastOrNull { !it.terminal }
@@ -1816,6 +2053,9 @@ class PersonalLiveRuntime internal constructor(
                     }
                 }
                 "capture_user_screen" -> {
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
+                    }
                     val utterance = currentTurnUtteranceSnapshot().orEmpty()
                     val captured = captureFocusAwareScreenPayload(
                         explicitMainScreenOnly = isExplicitPhysicalMainScreenIntent(utterance),
@@ -1823,6 +2063,9 @@ class PersonalLiveRuntime internal constructor(
                     ExecutedToolStep(captured.payload, LiveScheduling.WHEN_IDLE, deferredJpeg = captured.jpeg)
                 }
                 "remember" -> {
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
+                    }
                     val quote = recentUserQuotesSnapshot()
                     val saved = agent.rememberFromLive(str("text"), quote)
                     ExecutedToolStep(
@@ -1834,6 +2077,9 @@ class PersonalLiveRuntime internal constructor(
                     )
                 }
                 "recall_history" -> {
+                    turnToolGuard.checkBeforeCall(call.name, call.args)?.let { blocked ->
+                        return ExecutedToolStep(blocked, LiveScheduling.WHEN_IDLE)
+                    }
                     val history = agent.recallHistoryFromLive(str("query"))
                     ExecutedToolStep(
                         buildJsonObject {
@@ -1870,6 +2116,7 @@ class PersonalLiveRuntime internal constructor(
         resumeAfterGesture: () -> Unit,
         captureAfterSettle: suspend () -> LiveUserTouchCoordinator.CapturedGuidanceState?,
     ) {
+        if (maskedAction == MotionEvent.ACTION_UP) turnToolGuard.reset()
         touchCoordinator.onMotionAction(
             maskedAction = maskedAction,
             pauseDuringGesture = pauseDuringGesture,
@@ -1883,6 +2130,7 @@ class PersonalLiveRuntime internal constructor(
         resumeAfterGesture: () -> Unit,
         captureAfterSettle: suspend () -> LiveUserTouchCoordinator.CapturedGuidanceState?,
     ) {
+        turnToolGuard.reset()
         touchCoordinator.onDiscreteAction(
             pauseDuringGesture = pauseDuringGesture,
             resumeAfterGesture = resumeAfterGesture,
@@ -2004,9 +2252,11 @@ class PersonalLiveRuntime internal constructor(
         if (clean.isEmpty()) return
         var existingIdToUpdate: String? = null
         var mergedText: String = clean
+        var prevSnapshot = ""
         var isDuplicate = false
         synchronized(this) {
             val prev = currentTurnUserUtterance?.trim().orEmpty()
+            prevSnapshot = prev
             val prevId = currentTurnPersistedMsgId
             if (prev.isNotEmpty() && prevId != null) {
                 when {
@@ -2033,11 +2283,18 @@ class PersonalLiveRuntime internal constructor(
         }
         if (isDuplicate) return
         if (existingIdToUpdate != null) {
+            if (normalizeSpeechWords(mergedText) != normalizeSpeechWords(prevSnapshot)) {
+                if (turnToolGuard.hasExecutedToolsInTurn()) {
+                    directPhone.onNewUserTurn()
+                }
+                turnToolGuard.reset()
+            }
             markUserTurnPendingRecovery(clean)
             recordRecentUserQuote(mergedText)
             agent.updateLiveUserMessage(existingIdToUpdate!!, mergedText)
         } else {
             directPhone.onNewUserTurn()
+            turnToolGuard.reset()
             markUserTurnPendingRecovery(clean)
             recordRecentUserQuote(clean)
             val created = agent.recordLiveMessage("user", clean)
@@ -2050,6 +2307,9 @@ class PersonalLiveRuntime internal constructor(
             }
         }
     }
+
+    private fun normalizeSpeechWords(raw: String): String =
+        raw.filter { it.isLetterOrDigit() }
 
     private fun recordTurnUserUtterance(text: String) {
         val clean = text.trim()
@@ -2278,6 +2538,7 @@ class PersonalLiveRuntime internal constructor(
 
     private fun markToolExecutedPendingRecovery(toolName: String, output: JsonObject) {
         synchronized(this) {
+            if (unansweredUserTurnText.isNullOrBlank()) return
             unansweredToolSummaries += "$toolName: ${output.toString().take(520)}"
             unansweredTurnAtMs = SystemClock.elapsedRealtime()
             assistantEmittedInCurrentTurn = false
@@ -2364,6 +2625,7 @@ class PersonalLiveRuntime internal constructor(
         delegatedTaskStartedAt.clear()
         turnCoordinator.clear()
         touchCoordinator.clear()
+        turnToolGuard.reset()
         webSearchRunner.cancelAll()
         deepThinkRunner.cancelAll()
         scope.launch {

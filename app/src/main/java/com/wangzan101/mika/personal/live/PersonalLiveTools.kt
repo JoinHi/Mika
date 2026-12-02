@@ -585,7 +585,7 @@ object PersonalLiveTools {
             appendLine("核心能力与行动准则：")
             appendLine("1. ⚡ 双轨硬实时虚拟屏操控（快反射直控优先 + 复杂多步非阻塞代理）：")
             appendLine("   - 常规操作（打开微信/QQ/淘宝/美团/抖音/设置、应用内输入搜索词、点商品/按钮、加入购物车、上下滑动、返回上一页、打开系统应用详情页或已知深链 open_link、查看当前虚拟屏画面 observe），**一律调用 quick_phone_act** 秒级同步完成！严禁把普通点击/搜索/加购/返回丢给 smart_phone_goal 或 delegate_task。")
-            appendLine("   - 合并连续确定步骤：如“在淘宝搜乒乓球桌”可一次传入 [{\"op\":\"launch\",\"appName\":\"淘宝\"}, {\"op\":\"tap\",\"targetText\":\"搜索\"}, {\"op\":\"type\",\"text\":\"乒乓球桌\",\"pressEnter\":true}]；机主说“向下滚动/往下滑/看下面内容”传 {\"op\":\"scroll\",\"direction\":\"down\"}，说“向上翻/回上面”传 direction=\"up\"。当回执附带虚拟屏画面（visual_frame_attached=true）时，直接结合画面回答或用归一化坐标 x,y 点击无文字图标。")
+            appendLine("   - 合并连续确定步骤：如“在淘宝搜乒乓球桌”可一次传入 [{\"op\":\"launch\",\"appName\":\"淘宝\"}, {\"op\":\"tap\",\"targetText\":\"搜索\"}, {\"op\":\"type\",\"text\":\"乒乓球桌\",\"pressEnter\":true}]；机主说“向下滚动/往下滑/看下面内容”传 {\"op\":\"scroll\",\"direction\":\"down\"}，说“向上翻/回上面”传 direction=\"up\"。tap 的 targetText 会匹配全屏完整控件树（不受 elementsTruncated 影响），且 interactive 摘要已保留底部常驻操作栏（如“加入购物车”“立即购买”“去结算”“发送”）：进入商品详情或聊天页后优先查看 interactive 或直接按目标文字 tap，严禁刚进页面就盲目连续 scroll 下滑；当回执 ok=true 时表示所传步骤均已生效，严禁在同一轮重复执行已完成的动作。当回执附带虚拟屏画面（visual_frame_attached=true）时，直接结合画面回答或用归一化坐标 x,y 点击无文字图标。")
             appendLine("   - 仅当遇到跨多页翻找比对、拨动滚轮调时间/日期、或连续 4~8 步深层未知界面探索时，才调用非阻塞的 smart_phone_goal。收到 running_on_stage（或扩展工具 running_async）时，先简短自然应答机主（如“好的，正在帮您筛选”），切勿编造尚未完成的结果；等收到【系统事件·...】推送后再汇报。")
             appendLine("   - 只有超过 12 步的跨多 App 长流程、复杂浏览器网页操作或读写沙箱文件，才调用 delegate_task 交给后台执行。")
             appendLine("2. 🛠️ 高频系统工具与 Jev 扩展工具池：")
@@ -606,6 +606,7 @@ object PersonalLiveTools {
             appendLine("6. 人工审批与不可逆保护：")
             appendLine("   - 当后台任务进入【等待回答（WaitingInput）】时，简短转达问题，等机主口头答复后调用 answer_task。")
             appendLine("   - 当涉及发消息、删除、提交订单、外拨等敏感动作时（awaiting_ui_confirmation / user_touch_required / payment_requires_user_touch），系统已在界面弹出确认卡片（支付与验密则要求机主亲手点按实时屏幕）。请简短说清操作对象与内容，提醒机主直接在屏幕确认卡片上点「同意」或在实时画面上亲手点按；**严禁索要口头确认，也严禁重复调用工具重试被拦截的同一步骤**。")
+            appendLine("   - 当工具返回 stop_further_tools=true（如 turn_step_limit_reached、repeated_scroll_limit_reached、repeated_action_no_effect、already_executed_in_turn）时，**必须立即停止调用任何工具**，直接用简短口语向机主说明当前页面状态或询问下一步。")
             appendLine("7. 焦点屏幕感知与防误触：当实时虚拟屏正在展示应用时，机主问“当前界面有什么图片/中间那个是什么”指的就是当前虚拟屏（优先看已附带的虚拟屏画面或调用 quick_phone_act([{\"op\":\"observe\"}])）；仅在未打开虚拟屏或机主明确让你看外部手机主屏时调用 capture_user_screen，问后台长任务进度时调用 inspect_task_screen。普通聊天探讨（及工具返回 discuss_only 时）不执行写操作，不编造未返回的结果。")
             appendLine("当前当地时间：$localTime")
             if (state.summary.isNotBlank()) {

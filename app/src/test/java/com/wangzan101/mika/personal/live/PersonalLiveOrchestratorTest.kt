@@ -84,23 +84,28 @@ class PersonalLiveOrchestratorTest {
         val sentToolResponses = CopyOnWriteArrayList<LiveFunctionResponse>()
         val sentContextUpdates = CopyOnWriteArrayList<Pair<String, Boolean>>()
         val sentJpegs = CopyOnWriteArrayList<ByteArray>()
+        val wireOrder = CopyOnWriteArrayList<String>()
 
         override fun sendAudioPcm16(pcm16Le: ByteArray, byteCount: Int): Boolean = true
         override fun sendAudioStreamEnd(): Boolean = true
         override fun sendVideoJpeg(jpeg: ByteArray): Boolean {
+            wireOrder += "jpeg"
             sentJpegs += jpeg
             return true
         }
         override fun sendUserText(text: String, turnComplete: Boolean): Boolean {
             if (!acceptUserText) return false
+            wireOrder += "userText"
             sentUserTexts += text to turnComplete
             return true
         }
         override fun sendContextUpdate(text: String, triggerResponse: Boolean): Boolean {
+            wireOrder += "contextUpdate"
             sentContextUpdates += text to triggerResponse
             return true
         }
         override fun sendToolResponse(id: String, name: String, output: JsonObject, scheduling: LiveScheduling?): Boolean {
+            wireOrder += "toolResponse:$id"
             sentToolResponses += LiveFunctionResponse(id, name, output, scheduling)
             return true
         }
@@ -969,8 +974,186 @@ class PersonalLiveOrchestratorTest {
         assertTrue(prompt.contains("绝不要让机主等待上一条任务结束"))
         assertTrue(prompt.contains("deep_think"))
         assertTrue(prompt.contains("互不阻塞"))
+        assertTrue(prompt.contains("stop_further_tools=true"))
+        assertTrue(prompt.contains("底部常驻操作栏"))
 
         val quickSchema = PersonalLiveTools.QUICK_PHONE_ACT.spec.parametersJsonSchema
         assertTrue(quickSchema.contains("向下看页面下方内容"))
+    }
+
+    @Test
+    fun compactScreenPreservesStickyBottomActionBarOnDenseDetailPage() {
+        val topAndMiddle = (1..80).map { idx ->
+            buildJsonObject {
+                put("ref", "@e$idx")
+                put("role", "android.widget.TextView")
+                put("name", "详情参数_$idx")
+                put("center", buildJsonObject { put("x", 500); put("y", 80 + (idx * 8).coerceAtMost(680)) })
+            }
+        }
+        val bottomBar = listOf("店铺", "客服", "收藏", "加入购物车", "立即购买").mapIndexed { i, label ->
+            buildJsonObject {
+                put("ref", "@b$i")
+                put("role", "android.widget.Button")
+                put("name", label)
+                put("center", buildJsonObject { put("x", 100 + i * 200); put("y", 955) })
+            }
+        }
+        val detailScreen = buildJsonObject {
+            put("currentApp", "com.taobao.taobao")
+            put("elements", JsonArray(topAndMiddle + bottomBar))
+        }
+
+        val slim = LiveDirectPhoneController.compactScreen(detailScreen, slimSuccess = true)
+        val slimItems = (slim.getValue("interactive") as JsonArray).map { it.jsonPrimitive.content }
+        assertEquals(LiveDirectPhoneController.MAX_SLIM_INTERACTIVE_IN_SUMMARY, slimItems.size)
+        assertEquals("详情参数_1", slimItems.first())
+        assertTrue("Sticky bottom CTA 加入购物车 must survive slim truncation", "加入购物车" in slimItems)
+        assertTrue("Sticky bottom CTA 立即购买 must survive slim truncation", "立即购买" in slimItems)
+
+        val full = LiveDirectPhoneController.compactScreen(detailScreen, slimSuccess = false)
+        val fullItems = (full.getValue("interactive") as JsonArray).map { it.jsonPrimitive.content }
+        assertEquals(LiveDirectPhoneController.MAX_INTERACTIVE_IN_SUMMARY, fullItems.size)
+        assertTrue("加入购物车" in fullItems)
+        assertTrue("立即购买" in fullItems)
+
+        // Raw pixel bounds with 2400px viewport height must not misclassify mid-screen (y=1200px -> 500 norm) as bottom bar
+        val pixelBoundsScreen = buildJsonObject {
+            put("viewport", buildJsonObject { put("width", 1080); put("height", 2400) })
+            put(
+                "elements",
+                JsonArray(
+                    (1..30).map { idx ->
+                        buildJsonObject {
+                            put("name", "mid_item_$idx")
+                            put("bounds", JsonArray(listOf(0, 1100, 1080, 1300).map(::JsonPrimitive)))
+                        }
+                    } + listOf(
+                        buildJsonObject {
+                            put("name", "去结算")
+                            put("bounds", JsonArray(listOf(700, 2200, 1060, 2360).map(::JsonPrimitive)))
+                        },
+                    ),
+                ),
+            )
+        }
+        val pixelSlim = LiveDirectPhoneController.compactScreen(pixelBoundsScreen, slimSuccess = true)
+        val pixelSlimItems = (pixelSlim.getValue("interactive") as JsonArray).map { it.jsonPrimitive.content }
+        assertEquals(LiveDirectPhoneController.MAX_SLIM_INTERACTIVE_IN_SUMMARY, pixelSlimItems.size)
+        assertEquals("mid_item_1", pixelSlimItems.first())
+        assertEquals("去结算", pixelSlimItems.last())
+    }
+
+    @Test
+    fun toolTrackerSendsDeferredVisualFrameBeforeToolResponse() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = TestScope(dispatcher)
+        val session = RecordingLiveSession()
+        val coordinator = LiveTurnCoordinator(
+            scope = scope,
+            sessionProvider = { session },
+            signalProvider = { LiveTurnSignalSnapshot(sessionActive = true, speaking = false, liveUserTranscript = "", inputLevel = 0f) },
+            userTouchingProvider = { false },
+            clockMs = { 5_000L },
+        )
+        val tracker = LiveSessionToolTracker()
+        val fakeJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 1, 2, 3)
+
+        tracker.runBatch(
+            session = session,
+            calls = listOf(LiveFunctionCall("call_img", PersonalLiveTools.QUICK_PHONE_ACT_NAME, JsonObject(emptyMap()))),
+            includeNonBlockingFlag = false,
+            turnCoordinator = coordinator,
+            onStepCompleted = { _, _ -> },
+        ) {
+            ExecutedToolStep(
+                output = buildJsonObject { put("ok", true); put("visual_frame_attached", true) },
+                scheduling = null,
+                deferredJpeg = fakeJpeg,
+            )
+        }
+
+        assertEquals(listOf("jpeg", "toolResponse:call_img"), session.wireOrder.toList())
+        assertEquals(1, session.sentJpegs.size)
+        assertEquals(1, session.sentToolResponses.size)
+    }
+
+    @Test
+    fun turnToolGuardStopsRepeatedScrollsDuplicateActionsAndRunawaySingleTurnLoops() {
+        val guard = LiveTurnToolGuard()
+
+        fun actArgs(vararg ops: JsonObject): JsonObject = buildJsonObject {
+            put("commands", JsonArray(ops.toList()))
+        }
+        fun screenPayload(app: String, firstItem: String, stopReason: String? = null): JsonObject = buildJsonObject {
+            put("ok", stopReason == null)
+            stopReason?.let { put("stop_reason", it) }
+            put(
+                "screen",
+                buildJsonObject {
+                    put("currentApp", app)
+                    put("elementCount", 20)
+                    put("interactive", JsonArray(listOf(JsonPrimitive(firstItem))))
+                },
+            )
+        }
+
+        // 1. Duplicate launch in the same turn after ok=true is immediately blocked
+        val launchCmd = buildJsonObject { put("op", "launch"); put("appName", "淘宝") }
+        val launchArgs = actArgs(launchCmd)
+        assertEquals(null, guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, launchArgs))
+        guard.recordPhoneActOutcome(launchArgs["commands"] as JsonArray, ok = true, payload = screenPayload("com.taobao.taobao", "搜索"))
+
+        val dupLaunch = guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, launchArgs)
+        assertEquals(JsonPrimitive("already_executed_in_turn"), dupLaunch?.get("status"))
+        assertEquals(JsonPrimitive(true), dupLaunch?.get("stop_further_tools"))
+
+        // 2. New user turn resets counters; consecutive scroll-only calls cap at 3
+        guard.reset()
+        val scrollArgs = actArgs(buildJsonObject { put("op", "scroll"); put("direction", "down") })
+        for (i in 1..LiveTurnToolGuard.MAX_CONSECUTIVE_SCROLL_CALLS_PER_TURN) {
+            assertEquals("Scroll #$i should be permitted", null, guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, scrollArgs))
+            guard.recordPhoneActOutcome(scrollArgs["commands"] as JsonArray, ok = true, payload = screenPayload("com.taobao.taobao", "商品_$i"))
+        }
+        val fourthScroll = guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, scrollArgs)
+        assertEquals(JsonPrimitive("repeated_scroll_limit_reached"), fourthScroll?.get("status"))
+        assertEquals(JsonPrimitive(true), fourthScroll?.get("stop_further_tools"))
+        // Cancellation tools are never blocked even after step/scroll limits hit
+        assertEquals(null, guard.checkBeforeCall("cancel_task", JsonObject(emptyMap())))
+        assertEquals(null, guard.checkBeforeCall(PersonalLiveTools.STEER_OR_CANCEL_THINK_NAME, JsonObject(emptyMap())))
+
+        // 3. Identical tap after target_not_found is blocked immediately; unchanged screen blocks on 3rd repeat
+        guard.reset()
+        val tapMissing = actArgs(buildJsonObject { put("op", "tap"); put("targetText", "不存在的按钮") })
+        assertEquals(null, guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, tapMissing))
+        guard.recordPhoneActOutcome(
+            tapMissing["commands"] as JsonArray,
+            ok = false,
+            payload = screenPayload("com.taobao.taobao", "首页", stopReason = "target_not_found"),
+        )
+        val retryMissing = guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, tapMissing)
+        assertEquals(JsonPrimitive("repeated_action_no_effect"), retryMissing?.get("status"))
+
+        guard.reset()
+        val tapNoOp = actArgs(buildJsonObject { put("op", "tap"); put("targetText", "详情标签") })
+        assertEquals(null, guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, tapNoOp))
+        guard.recordPhoneActOutcome(tapNoOp["commands"] as JsonArray, ok = true, payload = screenPayload("com.taobao.taobao", "同一屏"))
+        assertEquals(null, guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, tapNoOp))
+        guard.recordPhoneActOutcome(tapNoOp["commands"] as JsonArray, ok = true, payload = screenPayload("com.taobao.taobao", "同一屏"))
+        val thirdIdenticalNoOp = guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, tapNoOp)
+        assertEquals(JsonPrimitive("repeated_action_no_effect"), thirdIdenticalNoOp?.get("status"))
+
+        // 4. Per-turn phone call ceiling (5) stops runaway multi-step loops until user speaks again
+        guard.reset()
+        for (step in 1..LiveTurnToolGuard.MAX_PHONE_CALLS_PER_USER_TURN) {
+            val stepArgs = actArgs(buildJsonObject { put("op", "tap"); put("targetText", "按钮_$step") })
+            assertEquals(null, guard.checkBeforeCall(PersonalLiveTools.QUICK_PHONE_ACT_NAME, stepArgs))
+            guard.recordPhoneActOutcome(stepArgs["commands"] as JsonArray, ok = true, payload = screenPayload("com.taobao.taobao", "页_$step"))
+        }
+        val sixthPhoneCall = guard.checkBeforeCall(
+            PersonalLiveTools.QUICK_PHONE_ACT_NAME,
+            actArgs(buildJsonObject { put("op", "tap"); put("targetText", "按钮_6") }),
+        )
+        assertEquals(JsonPrimitive("turn_step_limit_reached"), sixthPhoneCall?.get("status"))
     }
 }

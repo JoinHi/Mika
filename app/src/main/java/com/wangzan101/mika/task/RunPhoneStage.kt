@@ -169,7 +169,15 @@ internal suspend fun TaskRun.connectPhone(a: RunAssembly, appAccess: com.wangzan
         }.also { d ->
             activePhoneDisplay = d
             runState._displayId.value = d.displayId
-            runState._pipInput.value = PipInputImpl(shell, d)
+            runState._pipInput.value = PipInputImpl(
+                shell,
+                d,
+                manualControl,
+                ::beginScreenControl,
+                ::continueAfterPipControl,
+                ::releaseScreenControl,
+                { pipTargetReady(d.displayId) },
+            )
             side.launch {
                 combine(d.frames, runState._appShown.flow) { frame, shown -> frame to shown }.collect { (frame, shown) ->
                     if (dispatcher?.surface != WEB) {

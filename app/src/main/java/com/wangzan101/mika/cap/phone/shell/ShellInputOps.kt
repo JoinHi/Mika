@@ -199,3 +199,82 @@ internal fun ShellService.sendStroke(displayId: Int, xs: IntArray, ys: IntArray,
     for (i in 1 until n) send(i, MotionEvent.ACTION_MOVE)
     return send(n - 1, MotionEvent.ACTION_UP) || send(n - 1, MotionEvent.ACTION_UP)
 }
+
+private const val TOUCH_MAX_POINTERS = 10
+private val ALLOWED_TOUCH_ACTIONS = setOf(
+    MotionEvent.ACTION_DOWN,
+    MotionEvent.ACTION_UP,
+    MotionEvent.ACTION_MOVE,
+    MotionEvent.ACTION_CANCEL,
+    MotionEvent.ACTION_POINTER_DOWN,
+    MotionEvent.ACTION_POINTER_UP,
+)
+
+internal fun ShellService.sendTouchEvent(
+    displayId: Int,
+    action: Int,
+    downTime: Long,
+    eventTime: Long,
+    pointerIds: IntArray?,
+    xs: FloatArray?,
+    ys: FloatArray?,
+): Boolean {
+    if (!ownDisplay(displayId)) return false
+    val ids = pointerIds ?: return false
+    val px = xs ?: return false
+    val py = ys ?: return false
+    val n = ids.size
+    if (n !in 1..TOUCH_MAX_POINTERS || px.size != n || py.size != n) return false
+    if (ids.any { it !in 0..31 } || ids.toSet().size != n || px.any { !it.isFinite() } || py.any { !it.isFinite() }) return false
+    val masked = action and MotionEvent.ACTION_MASK
+    if (masked !in ALLOWED_TOUCH_ACTIONS ||
+        action and (MotionEvent.ACTION_MASK or MotionEvent.ACTION_POINTER_INDEX_MASK).inv() != 0) return false
+    val actionIndex = (action and MotionEvent.ACTION_POINTER_INDEX_MASK) ushr MotionEvent.ACTION_POINTER_INDEX_SHIFT
+    val validPointers = when (masked) {
+        MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP -> n == 1 && actionIndex == 0
+        MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_POINTER_UP -> n >= 2 && actionIndex < n
+        else -> actionIndex == 0
+    }
+    if (!validPointers) return false
+    val now = SystemClock.uptimeMillis()
+    val safeEventTime = if (eventTime > 0L) eventTime.coerceAtMost(now) else now
+    val safeDownTime = if (downTime > 0L) downTime.coerceAtMost(safeEventTime) else safeEventTime
+    val props = Array(n) { i ->
+        MotionEvent.PointerProperties().apply {
+            id = ids[i]
+            toolType = MotionEvent.TOOL_TYPE_FINGER
+        }
+    }
+    val coords = Array(n) { i ->
+        val released = masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL ||
+            (masked == MotionEvent.ACTION_POINTER_UP && i == actionIndex)
+        MotionEvent.PointerCoords().apply {
+            x = px[i]
+            y = py[i]
+            pressure = if (released) 0f else 1f
+            size = 1f
+        }
+    }
+    val ev = MotionEvent.obtain(
+        safeDownTime,
+        safeEventTime,
+        action,
+        n,
+        props,
+        coords,
+        0,
+        0,
+        1f,
+        1f,
+        0,
+        0,
+        InputDevice.SOURCE_TOUCHSCREEN,
+        0,
+    ) ?: return false
+    return try {
+        // 抬手和取消在交还前处理完，移动事件继续异步投递。
+        inject(ev, displayId, waitForFinish = masked == MotionEvent.ACTION_UP || masked == MotionEvent.ACTION_CANCEL)
+    } finally {
+        ev.recycle()
+    }
+}

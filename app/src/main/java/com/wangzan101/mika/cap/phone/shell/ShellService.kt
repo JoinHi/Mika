@@ -429,6 +429,16 @@ class ShellService(
      */
     override fun injectStroke(displayId: Int, xs: IntArray, ys: IntArray, times: LongArray): Boolean = sendStroke(displayId, xs, ys, times)
 
+    override fun injectTouchEvent(
+        displayId: Int,
+        action: Int,
+        downTime: Long,
+        eventTime: Long,
+        pointerIds: IntArray?,
+        xs: FloatArray?,
+        ys: FloatArray?,
+    ): Boolean = sendTouchEvent(displayId, action, downTime, eventTime, pointerIds, xs, ys)
+
     override fun listUsers(): String? = sh("pm", "list", "users").takeIf { it.first == 0 }?.second
 
     override fun listPackages(userId: Int): String? =

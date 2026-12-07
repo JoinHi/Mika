@@ -163,6 +163,9 @@ interface IMikaShell {
     // nonce 经新进程的标准输入交过去,不进命令行。不是 root 或起不来返回 false
     boolean startShellHelper(String apkPath, String packageName, int appUid, String certPin, String nonce) = 66;
 
+    // 实时流式注入单指或多指触摸事件，只发到 Mika 自有屏；抬手和取消等待处理完成。
+    boolean injectTouchEvent(int displayId, int action, long downTime, long eventTime, in int[] pointerIds, in float[] xs, in float[] ys) = 67;
+
     // 沿用早先定下的销毁事务号;AIDL 要求要么全部方法编号要么都不编号
     void destroy() = 16777114;
 }

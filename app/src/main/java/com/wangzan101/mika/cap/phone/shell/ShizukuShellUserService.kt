@@ -219,6 +219,16 @@ class ShizukuShellUserService : IMikaShell.Stub {
     override fun resizeDisplay(displayId: Int, surface: Surface, width: Int, height: Int, dpi: Int): Boolean =
         delegate.resizeDisplay(displayId, surface, width, height, dpi)
 
+    override fun injectTouchEvent(
+        displayId: Int,
+        action: Int,
+        downTime: Long,
+        eventTime: Long,
+        pointerIds: IntArray?,
+        xs: FloatArray?,
+        ys: FloatArray?,
+    ): Boolean = delegate.injectTouchEvent(displayId, action, downTime, eventTime, pointerIds, xs, ys)
+
     override fun destroy() {
         runCatching { delegate.releaseAll() }
         exitProcess(0)

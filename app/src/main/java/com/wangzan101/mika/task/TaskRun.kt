@@ -41,6 +41,7 @@ import com.wangzan101.mika.core.run.record.RunSink
 import com.wangzan101.mika.core.run.ResourceScope
 import com.wangzan101.mika.core.run.ChannelPeer
 import com.wangzan101.mika.core.run.Delivery
+import com.wangzan101.mika.core.run.ManualControl
 import com.wangzan101.mika.core.run.RunInbox
 import com.wangzan101.mika.core.run.RunOrigin
 import com.wangzan101.mika.core.run.RunProvenance
@@ -63,10 +64,12 @@ import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
@@ -120,32 +123,71 @@ class TaskRun(
     private val scope: CoroutineScope,
     val slot: Int = 0,
 ) : ScreenControl {
-    override val manualControl = com.wangzan101.mika.core.run.ManualControl()
+    override val manualControl = ManualControl { (pipInput.value as? PipInputImpl)?.cancelActiveTouch() }
     internal data class ManualTarget(val port: com.wangzan101.mika.core.screen.uistate.ScreenPort, val identity: String, val width: Int, val height: Int, val inputWidth: Int, val inputHeight: Int)
     private var manualTarget: ManualTarget? = null
     internal var manualTargetNow: (suspend () -> ManualTarget?)? = null
 
     /** 只给当前运行的实际画面接管，已有主屏接管或无画面时不开放输入。 */
-    override suspend fun beginScreenControl(): Boolean {
-        if (stopPressed || job?.isActive != true || !manualControl.begin()) return false
+    override suspend fun beginScreenControl(): Boolean = beginScreenControl(ManualControl.Session())
+
+    internal suspend fun beginScreenControl(session: ManualControl.Session): Boolean {
+        if (stopPressed || job?.isActive != true || !manualControl.begin(session = session)) return false
         return try {
-            val target = manualTargetNow?.invoke()
-            if (target == null) { manualControl.end(); false }
-            else { manualTarget = target; loop?.state?.value?.let(::publish); true }
-        } catch (e: CancellationException) { withContext(NonCancellable) { manualControl.end() }; throw e }
-        catch (_: Exception) { manualControl.end(); false }
+            val ready = manualControl.userInput(session) {
+                val target = manualTargetNow?.invoke() ?: return@userInput false
+                manualTarget = target
+                true
+            } == true
+            if (ready) loop?.state?.value?.let(::publish) else endScreenControl(session)
+            ready
+        } catch (e: CancellationException) {
+            withContext(NonCancellable) { endScreenControl(session) }
+            throw e
+        } catch (_: Exception) {
+            endScreenControl(session)
+            false
+        }
     }
 
-    private suspend fun endScreenControl() {
-        manualTarget = null
-        manualControl.end()
+    private suspend fun endScreenControl(session: ManualControl.Session? = null): Boolean {
+        var released = false
+        manualControl.end(session) {
+            manualTarget = null
+            released = manualControl.state.value == ManualControl.State.Manual
+            true
+        }
         loop?.state?.value?.let(::publish)
+        return released
     }
 
     override suspend fun continueAfterScreenControl() {
         val waitingTakeover = takeover?.stage?.value == Takeover.Stage.Waiting
         endScreenControl()
         if (waitingTakeover) takeover?.handBack()
+    }
+
+    /** 明确点击「继续」后由任务完成交还，收起小窗不会取消它。 */
+    internal fun continueAfterPipControl(): Deferred<Unit> {
+        val session = manualControl.currentSession
+        val waiting = takeover?.takeIf { it.stage.value == Takeover.Stage.Waiting }
+        val waitKey = waiting?.waitKey
+        return scope.async {
+            if (session != null && endScreenControl(session)) waiting?.handBack(waitKey)
+        }
+    }
+
+    /** 小窗退出只交还它取得的控制权，任务仍可等待用户确认接管结果。 */
+    internal fun releaseScreenControl(session: ManualControl.Session) {
+        scope.launch { endScreenControl(session) }
+    }
+
+    internal suspend fun pipTargetReady(displayId: Int): Boolean {
+        val target = manualTarget ?: return false
+        val current = manualTargetNow?.invoke() ?: return false
+        // 预览清晰度可以变化，触点仍按同一块屏的逻辑尺寸映射。
+        return current.identity == "phone:$displayId" && current.identity == target.identity &&
+            current.inputWidth == target.inputWidth && current.inputHeight == target.inputHeight
     }
 
     private suspend fun manualInput(width: Int, height: Int, act: suspend (ManualTarget) -> com.wangzan101.mika.core.screen.uistate.ActionResult): Boolean {

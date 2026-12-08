@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import com.wangzan101.mika.cap.phone.display.PipInput
+import com.wangzan101.mika.cap.phone.display.normalizeTouchCoord
+import com.wangzan101.mika.cap.phone.display.scaleTouchToDisplay
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.hypot
 import kotlinx.coroutines.Dispatchers
@@ -57,19 +59,7 @@ internal const val MIN_INTER_GESTURE_GAP_MS = 42L
 /** 已提前刷出 `ACTION_DOWN` 的静止点击在抬手时保证的最短按压时长（毫秒）。 */
 internal const val MIN_TAP_DURATION_MS = 45L
 
-/** 将视图内像素位置归一化为 [0f, 1f]。 */
-internal fun normalizeTouchCoord(px: Float, extent: Int): Float {
-    if (extent <= 0 || !px.isFinite()) return 0f
-    return (px / extent.toFloat()).coerceIn(0f, 1f)
-}
-
-/** 将 [0f, 1f] 归一化坐标换算到虚拟屏逻辑像素区间 [0, displayExtent - 1]。 */
-internal fun scaleTouchToDisplay(norm: Float, displayExtent: Int): Float {
-    if (displayExtent <= 1 || !norm.isFinite()) return 0f
-    return (norm.coerceIn(0f, 1f) * (displayExtent - 1).toFloat()).coerceIn(0f, (displayExtent - 1).toFloat())
-}
-
-private class TouchEventPacket(
+internal class TouchEventPacket(
     val controlVersion: Long,
     val action: Int,
     val downTime: Long,
@@ -81,7 +71,7 @@ private class TouchEventPacket(
     val isDeferredTap: Boolean = false,
 )
 
-private data class PointerSample(
+internal data class PointerSample(
     val id: Long,
     val x: Float,
     val y: Float,
@@ -89,7 +79,7 @@ private data class PointerSample(
     val canceled: Boolean = false,
 )
 
-private class ActiveSlot(
+internal class ActiveSlot(
     val slot: Int,
     var normX: Float,
     var normY: Float,
@@ -106,7 +96,7 @@ private class ActiveSlot(
  * 4. **快速点击原子落定**：在 [HOLD_FLUSH_MS] 内未越过死区即抬手时，忽略抬手帧电容剥离漂移，输出 `isDeferredTap` 包，
  *    由后台协程在跨屏焦点稳定后注入坐标严丝合缝的 `ACTION_DOWN` + `ACTION_UP`。
  */
-private class StreamTouchTracker(
+internal class StreamTouchTracker(
     private val touchSlop: Float,
     private val controlVersion: Long,
 ) {

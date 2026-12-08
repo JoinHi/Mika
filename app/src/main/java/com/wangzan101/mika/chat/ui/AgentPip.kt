@@ -350,12 +350,14 @@ private fun PipWindow(
     val canOperate = showControl && frame != null
     var controlAction by remember(pipInput, showControl) { mutableStateOf<PipControlAction?>(null) }
     var controlSession by remember(pipInput, showControl) { mutableStateOf<ManualControl.Session?>(null) }
-    var controlRequested by remember(pipInput, showControl) { mutableStateOf(false) }
     val requesting = controlState == ManualControl.State.Requesting || controlAction == PipControlAction.TakeOver
     val handingBack = controlAction == PipControlAction.HandBack
     val controlBusy = requesting || handingBack
     val operate = showControl && !requesting && controlState == ManualControl.State.Manual
     val operateInput = pipInput.takeIf { canOperate && operate && !handingBack }
+    // 设置里开了「在小窗里直接操作」:展开只是看,第一次点到画面才申请接管(和分屏接管一样),不为看一眼就暂停任务
+    val touchToTakeOver = pipInput.takeIf { operateEnabled && canOperate && !operate && !controlBusy &&
+        controlState == ManualControl.State.Automatic }
     val latestMode by rememberUpdatedState(pip.mode)
     var notice by remember(pipInput, showControl) { mutableStateOf<PipControlNotice?>(null) }
     var waitingNotice by remember(pipInput, showControl) { mutableStateOf(false) }
@@ -404,7 +406,6 @@ private fun PipWindow(
     }
 
     fun requestControl(input: PipInput) {
-        controlRequested = true
         val session = ManualControl.Session()
         controlSession = session
         controlAction = PipControlAction.TakeOver
@@ -440,19 +441,12 @@ private fun PipWindow(
         }
     }
 
-    LaunchedEffect(canOperate, operateEnabled, pipInput) {
-        val input = pipInput ?: return@LaunchedEffect
-        if (canOperate && operateEnabled && !controlRequested && !controlBusy &&
-            input.controlState.value == ManualControl.State.Automatic) requestControl(input)
-    }
-
     fun toggleOperate() {
         val input = pipInput ?: return
         if ((!canOperate && !operate) || controlBusy) return
         notice = null
         if (operate) {
             controlAction = PipControlAction.HandBack
-            controlRequested = true
             controlSession = null
             val handBack = input.endControl()
             scope.launch {
@@ -498,7 +492,7 @@ private fun PipWindow(
                 .floatShadow(MikaTheme.colors, outer)
                 .background(MikaTheme.colors.glass, outer)
                 .border(0.5.dp, MikaTheme.colors.glassEdge, outer)
-                .then(if (operate || controlBusy) Modifier else Modifier.pointerInput(Unit) {
+                .then(if (operate || controlBusy || touchToTakeOver != null) Modifier else Modifier.pointerInput(Unit) {
                     val tracker = VelocityTracker()
                     // 自己数位移而不用 detectDragGestures:越过触摸阈值时把阈值内的那段也补上,
                     // 窗口始终保持按下时的抓取位置,真正 1:1 跟手
@@ -547,7 +541,7 @@ private fun PipWindow(
                         if (dragging && !resized) tracker.calculateVelocity().let { v -> release(v.x, v.y) }
                     }
                 })
-                .then(if (operate || controlBusy) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { if (needsYou) attend() else if (!expanded) expand() } })
+                .then(if (operate || controlBusy || touchToTakeOver != null) Modifier else Modifier.pointerInput(Unit) { detectTapGestures { if (needsYou) attend() else if (!expanded) expand() } })
                 .padding(insetDp),
         ) {
             // 画面按长宽比塞满整个内框;操控开启后按内框归一化坐标流式透传到虚拟屏
@@ -560,7 +554,13 @@ private fun PipWindow(
                     val fit = fittedSize(frame.width, frame.height, w - insetDp * 2, h - insetDp * 2)
                     Box(
                         Modifier.size(fit.first, fit.second).testTag("pip-frame")
-                            .then(if (operateInput != null) Modifier.virtualScreenTouch(operateInput) else Modifier),
+                            .then(when {
+                                operateInput != null -> Modifier.virtualScreenTouch(operateInput)
+                                touchToTakeOver != null -> Modifier.pointerInput(touchToTakeOver) {
+                                    awaitEachGesture { awaitFirstDown().consume(); requestControl(touchToTakeOver) }
+                                }
+                                else -> Modifier
+                            }),
                     ) {
                         Image(image, stringResource(R.string.pip_screen), Modifier.fillMaxSize(), alignment = Alignment.Center,
                             contentScale = ContentScale.Fit)

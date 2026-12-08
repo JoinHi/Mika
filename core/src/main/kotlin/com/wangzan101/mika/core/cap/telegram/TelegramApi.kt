@@ -1,11 +1,14 @@
 package com.wangzan101.mika.core.cap.telegram
 
+import com.wangzan101.mika.core.run.ChannelMarkup
+import com.wangzan101.mika.core.run.ChannelText
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -91,8 +94,20 @@ data class TelegramMessage(
     val photo: List<TelegramPhotoSize>? = null,
     val document: TelegramDocument? = null,
     @SerialName("reply_to_message") val replyToMessage: TelegramMessage? = null,
+    // 下面几种 Mika 收不了,只看有没有,内容不解析
+    val voice: JsonElement? = null,
+    val audio: JsonElement? = null,
+    val video: JsonElement? = null,
+    @SerialName("video_note") val videoNote: JsonElement? = null,
+    val animation: JsonElement? = null,
+    val sticker: JsonElement? = null,
 ) {
     fun userText(): String = (text ?: caption).orEmpty().trim()
+
+    /** 带了图片以外的附件(语音、音频、视频、动图、贴纸、不是图片的文件)。 */
+    fun hasNonImageAttachment(): Boolean =
+        voice != null || audio != null || video != null || videoNote != null || animation != null || sticker != null ||
+            (document != null && !document.mimeType.orEmpty().lowercase().startsWith("image/"))
 }
 
 @Serializable
@@ -146,7 +161,7 @@ private data class SendChatActionRequest(
     val action: String,
 )
 
-class TelegramApiException(val code: Int, message: String) : IOException(message)
+class TelegramApiException(val code: Int, message: String) : IOException(message), com.wangzan101.mika.core.run.ChannelRejection
 class TelegramHttpException(val httpCode: Int) : IOException("Telegram HTTP $httpCode")
 
 /**
@@ -209,7 +224,7 @@ class TelegramApi(
 
     suspend fun sendMessage(botToken: String, chatId: Long, text: String): Long? {
         var firstMessageId: Long? = null
-        for (chunk in splitTelegramText(text)) {
+        for (chunk in ChannelText.prepare(text, ChannelMarkup.Plain, MAX_MESSAGE_CHARS)) {
             val payload = json.encodeToString(SendMessageRequest.serializer(), SendMessageRequest(chatId, chunk))
             val body = executePostJson(botToken, "sendMessage", payload)
             val env = json.decodeFromString(
@@ -252,7 +267,7 @@ class TelegramApi(
             .addFormDataPart("chat_id", chatId.toString())
             .addFormDataPart("photo", filename, bytes.toRequestBody(OCTET_MEDIA))
         if (!caption.isNullOrBlank()) {
-            multipart.addFormDataPart("caption", caption.take(MAX_CAPTION_CHARS))
+            multipart.addFormDataPart("caption", ChannelText.format(caption, ChannelMarkup.Plain).take(MAX_CAPTION_CHARS))
         }
         val request = Request.Builder()
             .url("${baseUrl.trimEnd('/')}/bot$botToken/sendPhoto")
@@ -408,32 +423,6 @@ class TelegramApi(
             val cmd = parts[0]
             if (cmd != "/start" && !cmd.startsWith("/start@")) return null
             return parts.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
-        }
-
-        /** Splits long replies at newline or whitespace boundaries within Telegram's 4096-char limit. */
-        fun splitTelegramText(text: String, maxLen: Int = MAX_MESSAGE_CHARS): List<String> {
-            if (text.isEmpty()) return emptyList()
-            if (text.length <= maxLen) return listOf(text)
-            val chunks = mutableListOf<String>()
-            var start = 0
-            while (start < text.length) {
-                val end = (start + maxLen).coerceAtMost(text.length)
-                if (end == text.length) {
-                    chunks.add(text.substring(start, end))
-                    break
-                }
-                val slice = text.substring(start, end)
-                val splitAt = slice.lastIndexOf('\n').takeIf { it > maxLen / 2 }
-                    ?: slice.lastIndexOf(' ').takeIf { it > maxLen / 2 }
-                    // Hard cut: don't split a surrogate pair across two messages
-                    ?: if (text[start + maxLen - 1].isHighSurrogate() && maxLen > 1) maxLen - 1 else maxLen
-                chunks.add(text.substring(start, start + splitAt).trimEnd())
-                start += splitAt
-                while (start < text.length && (text[start] == '\n' || text[start] == ' ')) {
-                    start++
-                }
-            }
-            return chunks.filter { it.isNotEmpty() }
         }
     }
 }

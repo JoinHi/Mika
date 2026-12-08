@@ -2,11 +2,16 @@
 
 ## 步骤
 
-1. 在 `app/build.gradle.kts` 里把 `versionCode` 加 1、`versionName` 改成新版本，提交 `release: bump version to X (versionCode N)`。
-2. `./gradlew :app:assembleRelease`。出包后会自动接着跑 `signReleaseApks`，在 `app/build/outputs/apk/release/` 下生成两个签好名的包：
+机械步骤由 `tools/release/release.py` 完成，每一步都检查，出错就停（只用标准库，需要 git、gh 和 Android SDK）：
+
+1. `python3 tools/release/release.py prepare [X]`：确认 main 干净且和远端一致，`versionCode` 加 1、`versionName` 改成新版本（默认补丁号加 1），提交 `release: bump version to X (versionCode N)`（只在本地），跑 `./gradlew :app:assembleRelease`（出包后自动接着跑 `signReleaseApks`），再核对两个包的包名、版本号和发布密钥证书。`app/build/outputs/apk/release/` 下得到：
    - `Mika-vX.apk`：全架构包；
    - `Mika-vX-arm64.apk`：只带 arm64-v8a 原生库的小包。
-3. 推送 main，打标签 `vX`，用 `gh release create vX --title "Mika vX" --notes-file <更新说明> --latest` 上传这两个包。更新说明沿用之前版本的写法：新功能、优化、修复三类，写用户能感到的变化。
+   编译失败时修好后跑 `./gradlew :app:assembleRelease` 和 `release.py verify`，不要重跑 `prepare`（版本号会再加一次）。
+2. `python3 tools/release/release.py changes` 列出上个标签之后的提交，照之前版本的写法写更新说明：新功能、优化、修复三类，写用户能感到的变化。
+3. `python3 tools/release/release.py publish X <更新说明>`：推送 main，打标签 `vX`，创建 `Mika vX` 发布并标为最新，先传全架构包再传 arm64 包，最后核对远端附件。
+
+脚本自带测试：`python3 -m unittest discover -s tools/release`。
 
 应用内的更新检查读的是 GitHub 最新发布，只接受同一包名、版本更高、签名对得上的附件，详见 `about/ApkUpdater.kt`。
 

@@ -51,7 +51,7 @@ class CallStandbyService : Service() {
             notification(Notice(getString(R.string.calls_standby_checking), null))
         }
         if (!promoted) {
-            if (explicit || intent == null) calls?.onStandbyStartFailed(getString(R.string.calls_standby_start_blocked))
+            if (explicit || intent == null) calls?.onStandbyStartFailed(CallText.raw(getString(R.string.calls_standby_start_blocked)))
             requestStop(startId)
             return START_NOT_STICKY
         }
@@ -62,9 +62,9 @@ class CallStandbyService : Service() {
         }
         val incoming = calls.hasAuthorizedIncomingStandby() && (intent == null || calls.isIncomingStandbyStartRequested() || stickyAutoAnswer)
         if (!notificationAllowed || !CallStandbyPolicy.acceptsStart(incoming, explicit, calls.hasOutgoingForegroundWork())) {
-            calls.onStandbyStartFailed(getString(
+            calls.onStandbyStartFailed(CallText.raw(getString(
                 if (notificationAllowed) R.string.calls_standby_not_ready else R.string.calls_standby_notifications_required,
-            ))
+            )))
             requestStop(startId)
             return START_NOT_STICKY
         }

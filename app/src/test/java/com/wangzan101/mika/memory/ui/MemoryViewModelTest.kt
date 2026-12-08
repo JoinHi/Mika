@@ -91,7 +91,7 @@ class MemoryViewModelTest {
     @Test fun editPersists() = runTest {
         val vm = vm()
         val id = vm.ui.value.rows.first { it.kind == MemoryKind.fact }.id
-        vm.edit(id, "用户住在张江高科", listOf("家", "住址")); runCurrent()
+        assertEquals(null, vm.save(id, MemoryKind.fact, "用户住在张江高科", listOf("家", "住址"))); runCurrent()
         val row = vm.ui.value.rows.first { it.id == id }
         assertEquals("用户住在张江高科", row.content)
         assertEquals(listOf("家", "住址"), row.keywords)
@@ -102,15 +102,27 @@ class MemoryViewModelTest {
         assertTrue(vm.ui.value.rows.none { it.id == id })
     }
 
-    @Test fun manualAddSensitiveShowsMessage() = runTest {
+    // 新增/改的输入框:存不进去就把原因拿回去显示在框里,页面上不另弹提示,框里打的字由调用方原样留着
+    @Test fun saveReturnsReasonInsteadOfPoppingMessage() = runTest {
         val vm = vm()
-        vm.add(MemoryKind.fact, "我的支付密码是123456", emptyList()); runCurrent()
-        assertEquals("这类信息我不会记", vm.ui.value.message)
+        assertEquals("一条记忆要写 1 到 200 个字", vm.save(null, MemoryKind.fact, "字".repeat(201), emptyList()))
+        assertEquals("一条记忆要写 1 到 200 个字", vm.save(null, MemoryKind.fact, "   ", emptyList()))
+        assertEquals("这类信息我不会记", vm.save(null, MemoryKind.fact, "我的支付密码是123456", emptyList()))
+        assertEquals(null, vm.ui.value.message)
         assertEquals(3, vm.ui.value.rows.size)
-        vm.dismissMessage()
-        vm.add(MemoryKind.fact, "用户的妈妈叫老妈", emptyList()); runCurrent()
+        // 改一条:同样把原因返回去,原内容不动
+        val id = vm.ui.value.rows.first { it.kind == MemoryKind.fact }.id
+        assertEquals("这类信息我不会记", vm.save(id, MemoryKind.fact, "我的支付密码是123456", emptyList()))
+        assertEquals("用户住在张江", store.items.value.first { it.id == id }.content)
+        assertEquals(null, vm.ui.value.message)
+        // 存得进去返回 null,内容落库
+        assertEquals(null, vm.save(null, MemoryKind.fact, "用户的妈妈叫老妈", listOf("妈妈")))
+        assertEquals(null, vm.save(id, MemoryKind.fact, "用户住在张江高科", listOf("家")))
+        runCurrent()
         assertEquals(4, vm.ui.value.rows.size)
         assertEquals("你手写的", vm.ui.value.rows.first { it.content == "用户的妈妈叫老妈" }.source)
+        assertEquals("用户住在张江高科", vm.ui.value.rows.first { it.id == id }.content)
+        assertEquals(null, vm.ui.value.message)
     }
 
     @Test fun clearAllNeedsTwoConfirms() = runTest {

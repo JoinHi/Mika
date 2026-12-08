@@ -28,6 +28,7 @@
     <string name="browser_downloads">İndirilenler</string>
     <string name="browser_download_started">%1$s indiriliyor</string>
     <string name="browser_download_failed_start">Bu dosya indirilemiyor</string>
+    <string name="browser_download_too_large">Bu dosya indirilemeyecek kadar büyük</string>
     <string name="browser_download_empty">Henüz indirme yok</string>
     <string name="browser_download_running">İndiriliyor…</string>
     <string name="browser_download_done">İndirildi</string>

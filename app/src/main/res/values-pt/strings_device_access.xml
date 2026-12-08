@@ -26,4 +26,5 @@
     <string name="device_local_foot">Desativado por padrão. Funciona sozinho: não muda “Permitir ativação e desbloqueio remotos” em Conectar um computador, e essa chave também não muda esta. Usa a mesma credencial criptografada do bloqueio de tela abaixo; uma tentativa errada pausa as próximas.</string>
     <string name="device_local_unlock_failed">A tarefa não conseguiu ativar nem desbloquear o celular. Desbloqueie você mesmo, ou confira “Executar tarefas com a tela bloqueada” e a credencial do bloqueio de tela salva em Ajustes › Execução de tarefas.</string>
     <string name="device_access_credential_required">Não configurada · este celular tem bloqueio de tela; o desbloqueio automático precisa do PIN ou da senha</string>
+    <string name="device_access_unlock_unsupported">Indisponível neste telefone · em versões anteriores ao Android 13, o Mika não consegue digitar o PIN ou a senha de bloqueio, então não pode executar com o telefone bloqueado. Desbloqueie-o primeiro</string>
 </resources>

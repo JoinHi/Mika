@@ -1,6 +1,7 @@
 package com.wangzan101.mika.cap.sandbox
 
 import com.wangzan101.mika.cap.OutputCollector
+import com.wangzan101.mika.core.cap.sandbox.SANDBOX_WORKSPACE_MAX_BYTES
 import com.wangzan101.mika.core.net.LocalHosts
 import com.wangzan101.mika.core.workspace.SandboxPaths
 import java.io.File
@@ -39,15 +40,18 @@ object ProcRunner {
      * 各自绑到 /proc/<名字>。/dev 只绑 [ProotDevices] 列出的设备(不绑整个 /dev,见那里的说明)。
      * [timeoutSec] 为 0 时不限时;[pty] 为 true 时给命令一块伪终端(用户终端用);
      * [ptySizePath] 是运行中可改窗口大小的小文件(内容“列 行”,mikarun 每 200ms 读一次)。
+     * [maxFileMb] 是命令能写的单个文件上限(RLIMIT_FSIZE),跟设置里的工作区上限一致。
      */
     fun argv(
         dirs: SandboxDirs, workspace: File, cwd: String, timeoutSec: Int, network: Boolean, standIns: List<String>, command: List<String>,
         devices: List<String> = ProotDevices.bindArgs(),
         pty: Boolean = false, ptyCols: Int = 80, ptyRows: Int = 24, ptySizePath: File? = null,
+        maxFileMb: Long = SANDBOX_WORKSPACE_MAX_BYTES shr 20,
     ): List<String> = buildList {
         add(dirs.lib("libmikarun.so").path)
         if (timeoutSec > 0) addAll(listOf("--timeout", timeoutSec.toString()))
         addAll(listOf("--net", if (network) "on" else "off"))
+        addAll(listOf("--max-file-mb", maxFileMb.toString()))
         if (pty) addAll(listOf("--pty", "--pty-cols", ptyCols.toString(), "--pty-rows", ptyRows.toString()))
         if (pty && ptySizePath != null) addAll(listOf("--pty-size", ptySizePath.path))
         add("--")

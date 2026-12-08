@@ -108,18 +108,18 @@ class CallVoiceProfileStore internal constructor(
 
     @Synchronized
     fun save(profile: CallVoiceProfile, credentials: VolcRealtimeCredentials? = null): CallVoiceProfile {
-        check(load()) { "无法读取实时语音配置" }
-        require(credentials == null || credentials.valid) { "实时语音凭据不完整" }
+        checkCall(load()) { CallMsg.PROFILES_UNREADABLE() }
+        requireCall(credentials == null || credentials.valid) { CallMsg.CREDENTIALS_INCOMPLETE() }
         val id = profile.id.ifBlank(newId)
         val existing = stored.profiles.firstOrNull { it.id == id }
-        require(existing == null || existing.protocol == profile.protocol) { "请为其他服务商新建配置" }
+        requireCall(existing == null || existing.protocol == profile.protocol) { CallMsg.NEW_PROFILE_FOR_PROVIDER() }
         if (profile.protocol == CallVoiceProtocol.OPENAI_REALTIME) {
-            require(credentials == null || credentials.apiKey.isNotBlank()) { "请填写 OpenAI API Key" }
+            requireCall(credentials == null || credentials.apiKey.isNotBlank()) { CallMsg.OPENAI_KEY_REQUIRED() }
         }
         val normalized = profile.copy(id = id, name = profile.name.trim(), endpoint = profile.endpoint.trim(),
             model = profile.model.trim(), speaker = profile.speaker.trim().ifBlank { if (profile.protocol == CallVoiceProtocol.OPENAI_REALTIME) OpenAiCallProtocol.VOICE else VolcRealtimeConfig.DEFAULT_SPEAKER })
         validate(normalized)
-        require(stored.profiles.size < CallVoiceProfile.MAX_PROFILES || existing != null) { "最多保存 ${CallVoiceProfile.MAX_PROFILES} 套实时语音配置" }
+        requireCall(stored.profiles.size < CallVoiceProfile.MAX_PROFILES || existing != null) { CallMsg.PROFILES_MAX(CallVoiceProfile.MAX_PROFILES) }
         val serviceChanged = existing != null && (existing.protocol != normalized.protocol || existing.endpoint != normalized.endpoint || existing.model != normalized.model)
         val savedCredentials = credentials?.let {
             StoredVoiceCredentials(it.apiKey, it.appId, it.accessKey)
@@ -141,9 +141,9 @@ class CallVoiceProfileStore internal constructor(
 
     @Synchronized
     fun delete(id: String, activeId: String) {
-        check(load()) { "无法读取实时语音配置" }
-        require(id != activeId) { "请先选择另一套默认配置" }
-        require(stored.profiles.any { it.id == id }) { "实时语音配置不存在" }
+        checkCall(load()) { CallMsg.PROFILES_UNREADABLE() }
+        requireCall(id != activeId) { CallMsg.PICK_ANOTHER_DEFAULT() }
+        requireCall(stored.profiles.any { it.id == id }) { CallMsg.VOICE_PROFILE_MISSING() }
         persist(StoredVoiceProfiles(stored.profiles.filterNot { it.id == id }, stored.credentials - id))
     }
 
@@ -223,7 +223,7 @@ class CallVoiceProfileStore internal constructor(
     }
 
     private fun edit(id: String, change: (CallVoiceProfile) -> CallVoiceProfile) {
-        check(load()) { "无法读取实时语音配置" }
+        checkCall(load()) { CallMsg.PROFILES_UNREADABLE() }
         val current = stored.profiles.firstOrNull { it.id == id } ?: return
         persist(stored.copy(profiles = stored.profiles.map { if (it.id == id) change(current) else it }))
     }
@@ -237,20 +237,20 @@ class CallVoiceProfileStore internal constructor(
         } finally {
             plain.fill(0)
         }
-        check(backend.write(encoded)) { "无法保存实时语音配置" }
+        checkCall(backend.write(encoded)) { CallMsg.PROFILES_SAVE_FAILED() }
         stored = next
         mutable.value = next.profiles
         revision.value++
     }
 
     private fun validate(profile: CallVoiceProfile) {
-        require(Regex("[A-Za-z0-9_-]{1,100}").matches(profile.id)) { "配置编号无效" }
-        require(profile.name.isNotBlank() && profile.name.length <= CallVoiceProfile.MAX_NAME) { "配置名称需为 1–${CallVoiceProfile.MAX_NAME} 字" }
-        require(profile.endpoint.length <= CallVoiceProfile.MAX_ENDPOINT) { "接口地址过长" }
+        requireCall(Regex("[A-Za-z0-9_-]{1,100}").matches(profile.id)) { CallMsg.PROFILE_ID_INVALID() }
+        requireCall(profile.name.isNotBlank() && profile.name.length <= CallVoiceProfile.MAX_NAME) { CallMsg.PROFILE_NAME_LENGTH(CallVoiceProfile.MAX_NAME) }
+        requireCall(profile.endpoint.length <= CallVoiceProfile.MAX_ENDPOINT) { CallMsg.ENDPOINT_TOO_LONG() }
         val uri = runCatching { java.net.URI(profile.endpoint) }.getOrNull()
-        require(uri != null && uri.scheme == "wss" && !uri.host.isNullOrBlank() && uri.userInfo == null) { "接口地址必须是有效的 wss 地址" }
-        require(profile.model.isNotBlank() && profile.model.length <= CallVoiceProfile.MAX_MODEL && profile.model.all { it.code in 33..126 }) { "实时模型名称无效" }
-        require(profile.speaker.length <= CallPolicy.MAX_SPEAKER_CHARS && profile.speaker.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "_-" }) { "声音编号无效" }
+        requireCall(uri != null && uri.scheme == "wss" && !uri.host.isNullOrBlank() && uri.userInfo == null) { CallMsg.ENDPOINT_INVALID() }
+        requireCall(profile.model.isNotBlank() && profile.model.length <= CallVoiceProfile.MAX_MODEL && profile.model.all { it.code in 33..126 }) { CallMsg.MODEL_NAME_INVALID() }
+        requireCall(profile.speaker.length <= CallPolicy.MAX_SPEAKER_CHARS && profile.speaker.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "_-" }) { CallMsg.SPEAKER_INVALID() }
     }
 
     private fun verificationKey(mode: CallAudioMode, fingerprint: String) = "${mode.name}:$fingerprint"

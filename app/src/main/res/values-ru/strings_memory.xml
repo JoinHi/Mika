@@ -37,7 +37,7 @@
     <string name="pin">Закрепить</string>
     <string name="memory_clear_q">Очистить всё?</string>
     <string name="memory_clear_sure">Точно очистить?</string>
-    <string name="memory_clear_body">Вся память, выученные навыки и черновики будут удалены.</string>
+    <string name="memory_clear_body">Вся память, всё в разделе «О вас», прошлые задачи, выученные навыки, знания о приложениях и черновики будут удалены.</string>
     <string name="memory_clear_final">Это нельзя отменить.</string>
     <string name="memory_pinned_prefix">"Закреплено · "</string>
     <string name="memory_was">Было: %1$s</string>
@@ -45,6 +45,7 @@
     <string name="memory_keywords">Ключевые слова (через пробел)</string>
     <string name="memory_sensitive">Такую информацию я не запоминаю</string>
     <string name="memory_too_long">Запись в памяти должна содержать от 1 до 200 символов</string>
+    <string name="memory_length">%1$d / %2$d символов</string>
     <string name="memory_full">Память заполнена; сначала удалите несколько записей</string>
     <string name="memory_unavailable">Сейчас память прочитать не удаётся; попробуйте позже</string>
     <string name="memory_not_changed">Не удалось изменить</string>

@@ -176,14 +176,14 @@ class WechatStore(
 
     /** 同一消息只入站一次；未确认的会在下次启动由 [pending] 补交。 */
     @Synchronized fun journal(messageId: String, peer: ChannelPeer, text: String, replyToAskId: String? = null,
-        imageFailure: Boolean = false, expectedAccount: WechatAccount? = null, requireMatchingAsk: Boolean? = null,
+        noticeOnly: Boolean = false, expectedAccount: WechatAccount? = null, requireMatchingAsk: Boolean? = null,
         sourceImages: List<SavedWechatImage>? = null): Boolean {
         if (expectedAccount != null && !accepts(peer, expectedAccount)) return false
         if (hasMessage(messageId)) return false
         val sources = if (sourceImages == null) state.recentSources else
             (state.recentSources + IndexedWechatMessage(peer.threadId, messageId, sourceImages)).takeLast(MAX_ACKNOWLEDGED_MESSAGES)
         val next = state.copy(recentSources = sources, pending = state.pending +
-            PendingWechatMessage(messageId, peer, text, replyToAskId, imageFailure, requireMatchingAsk))
+            PendingWechatMessage(messageId, peer, text, replyToAskId, noticeOnly, requireMatchingAsk))
         saveState(next)
         state = next
         return true

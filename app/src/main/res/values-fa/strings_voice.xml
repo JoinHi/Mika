@@ -65,4 +65,5 @@
     <string name="capsule_voice_not_ready">ورودی صوتی آماده نیست · بزنید</string>
     <string name="capsule_voice_service_need_mic">تشخیص گفتار هنوز نمی‌تواند ضبط کند · بزنید</string>
     <string name="capsule_voice_open">باز کردن میکا</string>
+    <string name="voice_tts_shut_down">ارائه‌دهنده %1$s را متوقف کرده است. خواندن با صدای بلند اکنون از صدای سیستم استفاده می‌کند؛ اگر بخواهید مدل دیگری را در پایین انتخاب کنید.</string>
 </resources>

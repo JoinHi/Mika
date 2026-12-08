@@ -87,7 +87,7 @@
     <string name="tool_mika_login_site">サイトにログイン</string>
     <string name="tool_mika_confirm_login">ログインを確認</string>
     <string name="tool_mika_favorites">よく使うサイト</string>
-    <string name="tool_wechat_owner">自分の WeChat に送る</string>
+    <string name="tool_channel_owner">自分のチャットに送る</string>
     <string name="tool_phone_data_read">スマホのデータを読む</string>
     <string name="tool_phone_data_write">スマホのデータを変更</string>
     <string name="tool_sms_send">SMS を送信</string>

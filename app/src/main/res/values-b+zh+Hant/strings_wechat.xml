@@ -34,7 +34,6 @@
     <string name="wechat_allow_unlock">允許微信任務喚醒與解鎖</string>
     <string name="wechat_allow_unlock_sub">僅允許本人綁定微信的私聊任務嘗試喚醒並解鎖這支手機。</string>
     <string name="wechat_allow_unlock_foot">預設關閉，重新綁定後關閉。請先在「%1$s › %2$s」開啟「%3$s」，並在本機儲存鎖定螢幕的 PIN 或密碼（如有）。本開關不會代為開啟該權限，也不會使用微信訊息中的憑證解鎖。</string>
-    <string name="wechat_unlock_failed">微信任務未能喚醒或解鎖手機。請手動解鎖，或檢查 Mika 微信設定中的喚醒與解鎖授權，以及「設定 › 進階 › 連接電腦」中的遠端解鎖權限和已儲存憑證。</string>
     <string name="wechat_bound_account">綁定帳號</string>
     <string name="wechat_current_account">目前微信使用者</string>
     <string name="wechat_message_scope">訊息範圍</string>

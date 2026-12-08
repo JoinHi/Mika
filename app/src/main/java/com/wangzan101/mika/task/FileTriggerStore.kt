@@ -37,6 +37,8 @@ private data class ConditionPlanState(
     /** 小应用数据来源排的计划(设计稿 §9.1):所属小应用和数据来源;旧版不认识这两个键,只能放在这里。 */
     val miniappId: String? = null,
     val miniappFeed: String? = null,
+    /** 建计划的渠道;旧版不认识,只能放在这里。 */
+    val channelPeer: com.wangzan101.mika.core.run.ChannelPeer? = null,
 )
 
 @Serializable
@@ -62,7 +64,7 @@ private fun ByteArray.sha256(): String =
 
 private fun TriggerDefinition.conditionState() = ConditionPlanState(
     notifyWhen, cooldownMs, lastValue, baselineValue, baselineAtMs, lastFiredAtMs, calendarTimes, source,
-    executionWindowZone, executionWindows, preauthorizedCallNumber, miniappId, miniappFeed,
+    executionWindowZone, executionWindows, preauthorizedCallNumber, miniappId, miniappFeed, channelPeer,
 )
 
 private fun TriggerSnapshot.conditionStates(): Map<String, ConditionPlanState> =
@@ -83,6 +85,7 @@ private fun TriggerDefinition.legacy() = copy(
     preauthorizedCallNumber = null,
     miniappId = null,
     miniappFeed = null,
+    channelPeer = null,
 )
 
 private fun TriggerDefinition.withConditionState(state: ConditionPlanState?): TriggerDefinition {
@@ -104,6 +107,7 @@ private fun TriggerDefinition.withConditionState(state: ConditionPlanState?): Tr
         // 两个一起才算:只剩一半(手改、损坏)就当普通计划,不让它半截地限定到某个小应用
         miniappId = state.miniappId?.takeIf { state.miniappFeed != null },
         miniappFeed = state.miniappFeed?.takeIf { state.miniappId != null },
+        channelPeer = state.channelPeer,
     )
     if (conditionGoal == null) return plan
     return plan.copy(

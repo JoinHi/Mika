@@ -194,18 +194,14 @@ internal class DeskChatOps(
     /** 起标题这件事这条入口做过没有。 */
     @Volatile private var named = false
 
-    /** 聊天页给执行器的原话核对:落在用户说过的哪一句里(先看正在回的这一句,再从近往远),交出那一整句。 */
+    /** 聊天页给执行器的原话核对:落在用户说过的哪一句里(先看正在回的这一句,再从近往远,按 [DeskWords.matches]),交出那一整句。 */
     private val words = object : DeskWords {
         override fun said(fragment: String): String? {
-            val w = fragment.trim().ifEmpty { return null }
-            current?.takeIf { w in it }?.let { return it }
-            return said.lastOrNull { w in it }
+            current?.takeIf { DeskWords.matches(it, fragment) }?.let { return it }
+            return said.lastOrNull { DeskWords.matches(it, fragment) }
         }
 
-        override fun saidNow(fragment: String): String? {
-            val w = fragment.trim().ifEmpty { return null }
-            return current?.takeIf { w in it }
-        }
+        override fun saidNow(fragment: String): String? = current?.takeIf { DeskWords.matches(it, fragment) }
     }
 
     /**
@@ -446,7 +442,8 @@ internal class DeskChatOps(
             withContext(NonCancellable) { persist(Turn(text, reply.toString(), DeskTurn.STATUS, runId = runId, atMs = startedAt, deskTasks = tasks)) }
             throw e
         } catch (e: Exception) {
-            failure = e.message ?: e::class.simpleName ?: "error"
+            failure = (e as? com.wangzan101.mika.core.model.ModelError)?.let { com.wangzan101.mika.core.agent.FailureTexts.text(com.wangzan101.mika.core.agent.FailureCode.of(it)) }
+                ?: e.message ?: e::class.simpleName ?: "error"
         }
         current = null
         val spoken = reply.toString()

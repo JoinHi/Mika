@@ -136,4 +136,6 @@
     <string name="plans_none_completed">Belum ada tugas sekali yang selesai</string>
     <string name="plans_exit_after_title">Keluar dari Mika setelah tugas terjadwal selesai</string>
     <string name="plans_exit_after_sub">Saat tugas terjadwal selesai dan tidak ada tugas lain yang berjalan, Mika keluar dan menghentikan layanan latar belakang, termasuk koneksi komputer dan WeChat. Tugas terjadwal berikutnya tetap berjalan tepat waktu; buka Mika untuk memulihkan semuanya.</string>
+    <string name="plans_screen_off_unsupported">Ponsel ini tidak bisa berjalan saat terkunci (di bawah Android 13). Langkah ponsel menunggu hingga Anda membuka kunci</string>
+    <string name="plans_screen_off_unsupported_value">Tidak didukung</string>
 </resources>

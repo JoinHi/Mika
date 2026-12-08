@@ -1,5 +1,6 @@
 package com.wangzan101.mika.task
 
+import com.wangzan101.mika.diag.MikaLog
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
@@ -197,13 +198,13 @@ class TaskRecovery(context: Context, private val sharedShell: SharedShell) {
 
     /** 任务干活前关掉系统动画(几个任务同时跑时共用一份原值);关不成也照常干活。 */
     suspend fun holdAnimations(shell: IMikaShell) = lock.withLock {
-        withContext(Dispatchers.IO) { runCatching { animations(shell).hold() }.onFailure { Log.w(TAG, "animations not turned off", it) } }
+        withContext(Dispatchers.IO) { runCatching { animations(shell).hold() }.onFailure { MikaLog.w(TAG, "animations not turned off", it) } }
     }
 
     /** 任务收尾([endRun] 之后):没有别的任务在跑了就还原系统动画;还原不了的留给下次恢复。 */
     suspend fun releaseAnimations(shell: IMikaShell?) = lock.withLock {
         if (live.isEmpty()) withContext(Dispatchers.IO) {
-            if (runCatching { animations(shell).restore() }.getOrDefault(false) != true) Log.w(TAG, "animations not restored yet")
+            if (runCatching { animations(shell).restore() }.getOrDefault(false) != true) MikaLog.w(TAG, "animations not restored yet")
         }
     }
 
@@ -231,16 +232,16 @@ class TaskRecovery(context: Context, private val sharedShell: SharedShell) {
 
     /** 换剪贴板成功后留底;加密失败就不留(只是少了进程被杀后的还原)。 */
     fun saveClip(original: String, ours: String) {
-        runCatching { clipBackup().save(original, ours) }.onFailure { Log.w(TAG, "clipboard backup not saved", it) }
+        runCatching { clipBackup().save(original, ours) }.onFailure { MikaLog.w(TAG, "clipboard backup not saved", it) }
     }
 
     /** 已持有 [lock] 时调用。 */
     fun recoverWith(shell: IMikaShell) {
         val records = markerNames().associateWith { PrefsMarker(prefs(), it) }
         val restored = synchronized(audioLock) { restoreRuns(records, ShellAudio(shell), liveNames()) }
-        if (!restored) Log.w(TAG, "muted apps not restored yet")
+        if (!restored) MikaLog.w(TAG, "muted apps not restored yet")
         if (live.isNotEmpty()) return
-        if (!runCatching { animations(shell).restore() }.getOrDefault(false)) Log.w(TAG, "animations not restored yet")
+        if (!runCatching { animations(shell).restore() }.getOrDefault(false)) MikaLog.w(TAG, "animations not restored yet")
         // shell 进程还在就还原它记着的原剪贴板(剪贴板已被用户换掉时它不会动);
         // shell 也被杀过就按加密留底还原,两步都只在剪贴板仍是 Mika 的时才换
         val inShell = runCatching { shell.restoreClip() }.getOrDefault(false)

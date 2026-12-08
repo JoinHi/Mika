@@ -193,9 +193,6 @@ class MemoryStore(
         return null
     }
 
-    // 换行、连续空白压成一个空格:记忆块按行编号,内容里不能有换行
-    private fun clean(content: String) = WHITESPACE.replace(content.trim(), " ")
-
     private fun cleanKeywords(keywords: List<String>) =
         keywords.map(::clean).filter { it.isNotEmpty() }.distinct().take(MAX_KEYWORDS)
 
@@ -218,5 +215,11 @@ class MemoryStore(
         const val MAX_KEYWORDS = 8
         const val UNDO_KEEP = 50
         private val WHITESPACE = Regex("\\s+")
+
+        // 换行、连续空白压成一个空格:记忆块按行编号,内容里不能有换行
+        private fun clean(content: String) = WHITESPACE.replace(content.trim(), " ")
+
+        /** 输入框里的字数按存进去的样子算([clean] 之后),免得和实际能不能存对不上。 */
+        fun storedLength(content: String): Int = clean(content).length
     }
 }

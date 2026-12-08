@@ -27,7 +27,6 @@ import com.wangzan101.mika.cap.phone.a11y.OverlayPlacement
 import com.wangzan101.mika.cap.phone.a11y.OverlayWindow
 import com.wangzan101.mika.cap.phone.a11y.ScreenAccessibility
 import com.wangzan101.mika.core.agent.TaskState
-import com.wangzan101.mika.core.assembly.knownTools
 import com.wangzan101.mika.core.run.record.RunEvent
 import com.wangzan101.mika.settings.FeatureFlags
 import com.wangzan101.mika.task.DeviceStateWatcher
@@ -95,7 +94,7 @@ class CapsuleController(
     internal val flags = FeatureFlags.get(context)
     /** 任务结束后留在后台运行的那一页(没有任务时胶囊说它,卡片里能看画面、关掉)。 */
     internal val keeper get() = (context.applicationContext as MikaApp).pageKeeper
-    internal val toolLabels by lazy { ToolLabels(knownTools()) }
+    internal val toolLabels by lazy { ToolLabels() }
     internal val appLabels = HashMap<String, String>()
     /** 各任务这一问一答此刻的样子,和对话页同一套推法(步骤、要你做的事、结果)。 */
     internal val exchanges = HashMap<String, Exchange>()

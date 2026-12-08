@@ -65,4 +65,5 @@
     <string name="capsule_voice_not_ready">Nhập liệu bằng giọng nói chưa sẵn sàng · nhấn</string>
     <string name="capsule_voice_service_need_mic">Nhận dạng giọng nói chưa ghi âm được · nhấn</string>
     <string name="capsule_voice_open">Mở Mika</string>
+    <string name="voice_tts_shut_down">Nhà cung cấp đã ngừng %1$s. Tính năng đọc to giờ dùng giọng hệ thống; bạn có thể chọn mô hình khác bên dưới.</string>
 </resources>

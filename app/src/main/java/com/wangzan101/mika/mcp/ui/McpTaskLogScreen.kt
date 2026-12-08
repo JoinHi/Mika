@@ -1,5 +1,6 @@
 package com.wangzan101.mika.mcp.ui
 
+import com.wangzan101.mika.i18n.ClockFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -25,9 +26,6 @@ import com.wangzan101.mika.ui.components.PageScaffold
 import com.wangzan101.mika.ui.components.TileTone
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -95,6 +93,6 @@ private fun origin(e: RemoteTaskLogEntry): String {
         RemoteTransport.Network -> R.string.mcp_task_log_via_network
         RemoteTransport.Relay -> R.string.mcp_task_log_via_relay
     })
-    val time = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").format(Instant.ofEpochMilli(e.atMs).atZone(ZoneId.systemDefault()))
+    val time = ClockFormat.dateTime(e.atMs)
     return listOf(time, via, e.source).filter { it.isNotBlank() }.joinToString(" · ")
 }

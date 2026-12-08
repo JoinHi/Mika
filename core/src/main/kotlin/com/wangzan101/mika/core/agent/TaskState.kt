@@ -105,9 +105,6 @@ data class GateReason(val code: String, val why: String = "", val resumable: Boo
     }
 }
 
-/** 程序生成的失败原因，供界面选择对应的本地化文案。 */
-enum class FailureCode { ModelRateLimited }
-
 /** 任务失败的来源。 */
 enum class FailKind {
     /** Agent 调用 end_not_done,如实说做不成。 */

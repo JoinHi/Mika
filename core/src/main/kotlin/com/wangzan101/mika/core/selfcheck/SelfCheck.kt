@@ -184,6 +184,8 @@ data class DeviceFacts(
     val appBuild: String,
     val developerOptionsPage: Boolean? = null,
     val phoneControlUnavailable: Boolean = false,
+    /** 系统皮肤与版本([com.wangzan101.mika.core.device.DeviceProfile.rom]);没给不写。 */
+    val rom: String? = null,
 ) {
     /** 机型:型号里已带厂商名时只写型号。 */
     val modelName: String get() = if (model.startsWith(manufacturer, ignoreCase = true)) model.trim() else "$manufacturer $model".trim()

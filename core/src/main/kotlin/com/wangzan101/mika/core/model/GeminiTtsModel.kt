@@ -26,11 +26,16 @@ class GeminiTtsModel(
     override val capabilities: TtsCapabilities,
     private val http: OkHttpClient,
     private val headers: Map<String, String> = emptyMap(),
+    private val keySupplier: (() -> String?)? = null,
+    /** 密钥被上游拒绝(429/401/403)时带上 HTTP 状态码回调;接线处按状态决定冷却(429)还是标耗尽(401/403)。 */
+    private val onKeyRejected: ((key: String, retryAfterMs: Long?, status: Int) -> Unit)? = null,
 ) : TtsModel {
     override val name: String get() = model
     // 地址末尾带了 /v1beta 的去掉，免得拼成 /v1beta/v1beta/models/…
     private val endpoint = baseUrl.trim().trimEnd('/').removeSuffix("/v1beta") + "/v1beta/models/$model:generateContent"
     private val json = Json { ignoreUnknownKeys = true }
+
+    private fun resolveKey(): String = keySupplier?.invoke()?.takeIf { it.isNotBlank() } ?: apiKey
 
     override suspend fun synthesize(request: TtsRequest): TtsResponse {
         val text = request.text.trim()
@@ -53,25 +58,25 @@ class GeminiTtsModel(
                 }
             }
         }
-        val req = Request.Builder().url(endpoint)
-            .withHeaders(headers)
-            .headerOrReject("x-goog-api-key", apiKey)
-            .postInference(InferenceProtocol.Gemini, payload)
-            .build()
-        val response = HttpSupport.execute(http, req)
-        if (response.status !in 200..299) {
-            throw ModelHttp.geminiError(response.status, response.retryAfter, response.body, model)
+        return withKeyRotationOnFailure(::resolveKey, onKeyRejected) { key ->
+            val req = Request.Builder().url(endpoint)
+                .withHeaders(headers)
+                .headerOrReject("x-goog-api-key", key.orEmpty())
+                .postInference(InferenceProtocol.Gemini, payload)
+                .build()
+            val response = HttpSupport.execute(http, req)
+            if (response.status !in 200..299) {
+                throw ModelHttp.geminiError(response.status, response.retryAfter, response.body, model)
+            }
+            parse(response.body)
         }
-        return parse(response.body)
     }
 
     private fun parse(body: String): TtsResponse {
         val root = try { json.parseToJsonElement(body).jsonObject } catch (e: Exception) {
             throw ModelError.BadResponse(e.message.orEmpty().take(200), e)
         }
-        ((root["promptFeedback"] as? JsonObject)?.get("blockReason") as? JsonPrimitive)?.contentOrNull?.let {
-            throw ModelError.ContentRefused()
-        }
+        Refusal.check(Refusal.geminiBlocked(root))
         val candidates = root["candidates"] as? JsonArray ?: throw ModelError.BadResponse("missing candidates")
         for (candidateEl in candidates) {
             val candidate = candidateEl as? JsonObject ?: continue
@@ -92,7 +97,7 @@ class GeminiTtsModel(
                     TtsResponse(bytes, mime)
                 }
             }
-            val refused = (candidate["finishReason"] as? JsonPrimitive)?.contentOrNull in setOf("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII")
+            val refused = (candidate["finishReason"] as? JsonPrimitive)?.contentOrNull in Refusal.GEMINI_FINISHES
             if (refused) throw ModelError.ContentRefused()
         }
         throw ModelError.BadResponse("no audio in response")

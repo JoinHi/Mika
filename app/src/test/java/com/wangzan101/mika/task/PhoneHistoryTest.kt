@@ -26,7 +26,7 @@ import org.junit.rules.TemporaryFolder
 
 class PhoneHistoryTest {
     @get:Rule val tmp = TemporaryFolder()
-    private fun runs() = RunStore(tmp.root, { null }, 30, { 1_780_000_000_000L }, { it })
+    private fun runs() = RunStore(tmp.root, { null }, 30, { 1_780_000_000_000L }) { it }
     private fun conversations() = ConversationStore(tmp.root.resolve("conversations"))
     private fun traces() = TraceStore(tmp.root.resolve("traces"))
     private fun history() = PhoneHistory(conversations(), runs(), traces(), { true })

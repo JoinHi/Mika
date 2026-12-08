@@ -23,14 +23,18 @@ fun channelTaskGateway(context: Context, owners: OwnerIdentity, channel: () -> C
         owners,
         { threadId -> app.taskState.run(threadId)?.activeAsk },
         object : ChannelGateway.Route {
-            override suspend fun newTask(peer: ChannelPeer, messageId: String, text: String) =
+            override suspend fun newTask(peer: ChannelPeer, messageId: String, text: String) {
+                ChannelActivity.touch(context, peer.channelId)
                 TaskService.startChannel(context, peer, messageId, text)
+            }
 
             override suspend fun paused(peer: ChannelPeer, messageId: String) =
                 replyPaused(app.outbox, channel(), peer, messageId)
 
-            override suspend fun answer(threadId: String, askId: String, text: String): Boolean =
-                app.taskState.run(threadId)?.answerFromChannel(text, askId) == true
+            override suspend fun answer(threadId: String, askId: String, text: String): Boolean {
+                ChannelActivity.touch(context, channel().id)
+                return app.taskState.run(threadId)?.answerFromChannel(text, askId) == true
+            }
 
             override suspend fun confirm(threadId: String, askId: String, choice: ConfirmChoice) = false
             override suspend fun stop(runId: RunId) = TaskService.cancel(context, runId.value)

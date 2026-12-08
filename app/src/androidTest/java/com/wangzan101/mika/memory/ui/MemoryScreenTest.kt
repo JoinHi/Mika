@@ -4,6 +4,7 @@ import com.wangzan101.mika.ChineseUi
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -77,6 +78,57 @@ class MemoryScreenTest {
         assertTrue(store.items.value.isEmpty())
     }
 
+    /** 存不进去时框还开着、打的字还在、原因写在框里;改对了才存进去并关掉。 */
+    @Test fun invalidSaveKeepsDialogOpenWithText() {
+        show()
+        compose.onNodeWithText("手写一条").performClick()
+        compose.onNodeWithTag("memory-content").performTextInput("字".repeat(205))
+        // 还没点保存,超长就已经在输入框下面报字数
+        compose.onNodeWithTag("memory-length").assertTextContains("205 / 200", substring = true)
+        compose.onNodeWithTag("memory-save").performClick()
+        compose.waitForIdle()
+        // 页面上不另弹提示:原因只在框里出现一次
+        compose.onNodeWithTag("memory-problem").assertExists()
+        compose.onNodeWithTag("memory-content").assertTextContains("字".repeat(205))
+        compose.onNodeWithTag("memory-keywords").performTextInput("家")
+        assertTrue(store.items.value.isEmpty())
+        // 删到 200 字以内再存:存进去、框关掉
+        compose.onNodeWithTag("memory-content").performTextClearance()
+        compose.onNodeWithTag("memory-content").performTextInput("用户住在张江")
+        compose.onNodeWithTag("memory-save").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("memory-content").assertDoesNotExist()
+        assertEquals(listOf("家"), store.items.value.single().keywords)
+    }
+
+    /** 空白和敏感内容同样不丢字;改一条时存不进去原内容也不动。 */
+    @Test fun blankAndSensitiveSavesKeepDialogOpen() {
+        store.add(MemoryKind.fact, "用户住在张江", emptyList(), MemorySource("manual", atMs = 1)).getOrThrow()
+        show()
+        compose.onNodeWithText("用户住在张江").performClick()
+        compose.onNodeWithText("改一改").performClick()
+        compose.onNodeWithTag("memory-content").performTextClearance()
+        compose.onNodeWithTag("memory-content").performTextInput("   ")
+        compose.onNodeWithTag("memory-save").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("memory-problem").assertTextContains("一条记忆要写 1 到 200 个字")
+        compose.onNodeWithTag("memory-content").assertTextContains("   ")
+        compose.onNodeWithTag("memory-content").performTextClearance()
+        compose.onNodeWithTag("memory-content").performTextInput("我的支付密码是123456")
+        compose.onNodeWithTag("memory-save").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("memory-problem").assertTextContains("这类信息我不会记")
+        compose.onNodeWithTag("memory-content").assertTextContains("我的支付密码是123456")
+        assertEquals("用户住在张江", store.items.value.single().content)
+        // 改对了才存进去并关掉
+        compose.onNodeWithTag("memory-content").performTextClearance()
+        compose.onNodeWithTag("memory-content").performTextInput("用户住在张江高科")
+        compose.onNodeWithTag("memory-save").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("memory-content").assertDoesNotExist()
+        assertEquals("用户住在张江高科", store.items.value.single().content)
+    }
+
     @Test fun approveProcedure() {
         store.add(MemoryKind.procedure, "点外卖先比价", emptyList(), MemorySource("user_said", "以后点外卖先比价", atMs = 1)).getOrThrow()
         show()
@@ -124,5 +176,14 @@ class MemoryScreenTest {
         compose.onNodeWithText("网站登录").performScrollTo().performClick()
         compose.onNodeWithText("记住的操作路线").performScrollTo().performClick()
         assertEquals(listOf("web", "routes"), opened)
+    }
+
+    /** 「全部清除」的第一道确认要把真正会删掉的每一类都写出来,第二道只说不能恢复。 */
+    @Test fun clearAllConfirmDisclosesEveryCategoryItDeletes() {
+        show()
+        compose.onNodeWithText("全部清除").performScrollTo().performClick()
+        compose.onNodeWithText("所有记忆、「关于你」里的内容、办过的任务、学到的技能、App 知识和草稿都会删掉。").assertExists()
+        compose.onNodeWithTag("confirm-clear").performClick()
+        compose.onNodeWithText("清除后不能恢复。").assertExists()
     }
 }

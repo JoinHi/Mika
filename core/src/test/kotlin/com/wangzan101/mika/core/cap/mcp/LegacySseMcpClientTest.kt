@@ -3,6 +3,7 @@ package com.wangzan101.mika.core.cap.mcp
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -14,6 +15,7 @@ import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.Closeable
 import java.io.InputStream
@@ -21,6 +23,7 @@ import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
@@ -143,6 +146,9 @@ class LegacySseMcpClientTest {
             out.flush()
         }
 
+        /** 服务端掐断 SSE 流。 */
+        fun dropStream() { runCatching { sseSocket?.close() } }
+
         override fun close() {
             runCatching { server.close() }
             runCatching { sseSocket?.close() }
@@ -164,6 +170,20 @@ class LegacySseMcpClientTest {
             assertFalse(result.isError)
             assertEquals("found", result.text)
             endpoint.close()
+        }
+    }
+
+    @Test(timeout = 20_000) fun droppedStreamFailsLaterCallsAtOnce() = runBlocking {
+        SseServer().use { server ->
+            val endpoint = LegacySseMcpEndpoint.connect("legacy", server.url("/mcp"),
+                OkHttpClient(), timeoutSec = 600).getOrThrow()
+            try {
+                server.dropStream()
+                while (endpoint.alive) delay(10)
+                // 流断了:不等满 600 秒,立即失败,交给上层重连
+                val result = endpoint.call("search", buildJsonObject {})
+                assertTrue(result.isError)
+            } finally { endpoint.close() }
         }
     }
 
@@ -196,10 +216,10 @@ class LegacySseMcpClientTest {
     @Test(timeout = 20_000) fun idleSseStreamOutlivesClientReadTimeout() = runBlocking {
         SseServer().use { server ->
             // 共享客户端的读超时比 server 的 timeoutSec 短;SSE 流空闲超过读超时后仍要能收到响应
-            val http = OkHttpClient.Builder().readTimeout(1, TimeUnit.SECONDS).build()
+            val http = OkHttpClient.Builder().readTimeout(200, TimeUnit.MILLISECONDS).build()
             val endpoint = LegacySseMcpEndpoint.connect("idle", server.url("/mcp"), http, timeoutSec = 3).getOrThrow()
             try {
-                delay(1_500)
+                delay(500)
                 val result = endpoint.call("search", buildJsonObject {})
                 assertFalse(result.text, result.isError)
                 assertEquals("found", result.text)
@@ -207,16 +227,18 @@ class LegacySseMcpClientTest {
         }
     }
 
-    @Test(timeout = 20_000) fun silentSseResponseFailsWithinTimeoutSec() = runBlocking {
+    /** 时限走协程时钟:runTest 的虚拟时间里服务端一直不回,timeoutSec 一到就失败,不真的等。 */
+    @Test(timeout = 20_000) fun silentSseResponseFailsWithinTimeoutSec() = runTest {
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val pool = Executors.newSingleThreadExecutor()
+        val release = CountDownLatch(1)
         try {
             pool.submit {
                 val socket = server.accept()
                 socket.use {
                     val reader = it.getInputStream().bufferedReader(Charsets.ISO_8859_1)
                     while (!reader.readLine().isNullOrEmpty()) Unit
-                    Thread.sleep(10_000)
+                    release.await()
                 }
             }
             // 读超时远长于 timeoutSec;服务端不回响应头时,按 timeoutSec 失败
@@ -230,6 +252,7 @@ class LegacySseMcpClientTest {
                 result.exceptionOrNull()?.message.orEmpty().contains("did not respond in time"),
             )
         } finally {
+            release.countDown()
             runCatching { server.close() }
             pool.shutdownNow()
         }
@@ -238,6 +261,7 @@ class LegacySseMcpClientTest {
     @Test(timeout = 20_000) fun missingEndpointEventFailsRatherThanHangs() = runBlocking {
         val server = ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))
         val pool = Executors.newSingleThreadExecutor()
+        val release = CountDownLatch(1)
         try {
             pool.submit {
                 val socket = server.accept()
@@ -248,7 +272,7 @@ class LegacySseMcpClientTest {
                         "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n".toByteArray(),
                     )
                     it.getOutputStream().flush()
-                    Thread.sleep(2_000)
+                    release.await()
                 }
             }
             val result = LegacySseMcpEndpoint.connect(
@@ -260,6 +284,7 @@ class LegacySseMcpClientTest {
                 result.exceptionOrNull()?.message.orEmpty().contains("did not provide an endpoint"),
             )
         } finally {
+            release.countDown()
             runCatching { server.close() }
             pool.shutdownNow()
         }

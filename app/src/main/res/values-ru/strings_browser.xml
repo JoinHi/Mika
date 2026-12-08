@@ -30,6 +30,7 @@
     <string name="browser_downloads">Загрузки</string>
     <string name="browser_download_started">Загрузка %1$s</string>
     <string name="browser_download_failed_start">Не удалось загрузить этот файл</string>
+    <string name="browser_download_too_large">Файл слишком большой для загрузки</string>
     <string name="browser_download_empty">Загрузок пока нет</string>
     <string name="browser_download_running">Загрузка…</string>
     <string name="browser_download_done">Загружено</string>

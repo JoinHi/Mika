@@ -31,6 +31,9 @@ class DiscordStoreAndChannelTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    @get:Rule
+    val texts = com.wangzan101.mika.i18n.ChineseTexts()
+
     private val passthroughCipher = object : KeyCipher {
         override fun encrypt(plain: ByteArray) = plain
         override fun decrypt(data: ByteArray) = data
@@ -162,6 +165,17 @@ class DiscordStoreAndChannelTest {
         assertTrue(h.store.pending().isEmpty())
     }
 
+    /** 文件、语音这类收不了的消息:回一句不支持,不起任务;带了字也一样(不能丢下附件开跑)。 */
+    @Test fun unsupportedAttachmentSendsNoticeAndNeverStartsTask() = runTest {
+        val h = harness()
+        val file = DiscordAttachment("f1", "report.pdf", 10L, "https://cdn.example/report.pdf", contentType = "application/pdf")
+        h.channel.handleIncoming(dm("m1", "summarize this").copy(attachments = listOf(file)))
+
+        assertTrue(h.received.isEmpty())
+        assertEquals("这类消息暂不支持，请发文字或图片。", h.notices.single().text)
+        assertTrue(h.store.pending().isEmpty())
+    }
+
     @Test fun unacknowledgedMessagesAreReplayedAfterReconnect() = runTest {
         val h = harness()
         h.channel.handleIncoming(dm("m1", "first"))
@@ -201,5 +215,41 @@ class DiscordStoreAndChannelTest {
         } finally {
             server.shutdown()
         }
+    }
+
+    @Test fun reconnectCatchesUpOwnerMessagesAfterTheLastOneSeen() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val store = DiscordStore(tmp.newFolder(), passthroughCipher).apply { saveAccount(sampleAccount()) }
+            val received = mutableListOf<ChannelInput>()
+            val channel = DiscordChannel(
+                DiscordApi(OkHttpClient(), baseUrl = server.url("/api/v10").toString().trimEnd('/')),
+                store, images(false), { 1024L }, { "images failed" },
+            )
+            channel.start(ChannelInputSink { received += it })
+            channel.handleIncoming(dm("1000", "seen live"))
+            channel.acknowledge("1000")
+            // 接口按新到旧给;机器人自己的、别人的都不收
+            server.enqueue(MockResponse().setBody("""[
+                {"id":"1003","channel_id":"dm1","author":{"id":"bot1","username":"mika","bot":true},"content":"reply"},
+                {"id":"1002","channel_id":"dm1","author":{"id":"owner1","username":"alice"},"content":"second"},
+                {"id":"999","channel_id":"dm1","author":{"id":"owner1","username":"alice"},"content":"old"},
+                {"id":"1001","channel_id":"dm1","author":{"id":"owner1","username":"alice"},"content":"first"}
+            ]"""))
+
+            channel.catchUp()
+
+            assertTrue(server.takeRequest().path!!.startsWith("/api/v10/channels/dm1/messages?after=1000"))
+            assertEquals(listOf("1000", "1001", "1002"), received.map { (it as ChannelInput.Text).messageId })
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test fun freshBindingDoesNotReplayHistory() = runTest {
+        val h = harness()
+        h.channel.catchUp()
+        assertTrue(h.received.isEmpty())
     }
 }

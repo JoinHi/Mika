@@ -138,4 +138,6 @@
     <string name="plans_none_completed">Nenhuma tarefa pontual concluída ainda</string>
     <string name="plans_exit_after_title">Sair do Mika após as tarefas agendadas</string>
     <string name="plans_exit_after_sub">Quando uma tarefa agendada termina e nada mais está em execução, o Mika sai e para os serviços em segundo plano, incluindo a conexão com o computador e o WeChat. A próxima tarefa agendada roda no horário; abra o Mika para restaurar tudo.</string>
+    <string name="plans_screen_off_unsupported">Este telefone não pode executar bloqueado (anterior ao Android 13). As etapas no telefone aguardam até você desbloquear</string>
+    <string name="plans_screen_off_unsupported_value">Não compatível</string>
 </resources>

@@ -37,7 +37,7 @@
     <string name="pin">置顶</string>
     <string name="memory_clear_q">全部清除?</string>
     <string name="memory_clear_sure">真的要清除吗?</string>
-    <string name="memory_clear_body">所有记忆、学到的技能和草稿都会删掉。</string>
+    <string name="memory_clear_body">所有记忆、「关于你」里的内容、办过的任务、学到的技能、App 知识和草稿都会删掉。</string>
     <string name="memory_clear_final">清除后不能恢复。</string>
     <string name="memory_pinned_prefix">"已置顶 · "</string>
     <string name="memory_was">原来:%1$s</string>
@@ -45,6 +45,7 @@
     <string name="memory_keywords">检索词(空格分开)</string>
     <string name="memory_sensitive">这类信息我不会记</string>
     <string name="memory_too_long">一条记忆要写 1 到 200 个字</string>
+    <string name="memory_length">%1$d / %2$d 字</string>
     <string name="memory_full">记忆满了,先删掉几条</string>
     <string name="memory_unavailable">记忆暂时读不出来,稍后再试</string>
     <string name="memory_not_changed">没改成</string>

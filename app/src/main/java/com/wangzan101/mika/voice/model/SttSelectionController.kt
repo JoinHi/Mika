@@ -16,6 +16,7 @@ import java.net.SocketTimeoutException
 /** Reads and writes only STT selection; resolution and protocol work happen when recognition is actually used. */
 class SttSelectionController(private val environment: VoiceModelEnvironment) {
     internal val catalog: VoiceCatalogStore get() = environment.catalog
+    internal val accounts: VoiceAccountResolver get() = environment.accountResolver
     val migrated: Boolean get() = environment.catalog.state.value.legacyMigrationComplete
 
     fun current(): SttSelection = environment.catalog.state.value.selections.stt

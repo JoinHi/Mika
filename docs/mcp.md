@@ -125,13 +125,16 @@ curl -s http://192.168.1.23:8765/mcp \
 
 | 工具 | 参数 | 做什么 |
 | --- | --- | --- |
-| `mika_run_task` | `goal`（必填）、`conversation`、`"request_id"`（可选） | 把一件事交给 Mika，马上返回任务编号 `task_id`。任务记在一个对话里，手机上的对话列表看得到。想接着上一件事说，就把上一个任务返回的 `conversation` 带上。 |
+| `mika_run_task` | `goal`（必填）、`conversation`、`"request_id"`、`attachments`（可选） | 把一件事交给 Mika，马上返回任务编号 `task_id`。任务记在一个对话里，手机上的对话列表看得到。想接着上一件事说，就把上一个任务返回的 `conversation` 带上。`attachments` 是 `mika_upload_file` 给的上传编号，文件导入对话工作区后才派发。 |
 | `mika_task_status` | `task_id` | 任务此刻的状态、最近的进度、在等什么、做完时的回答。 |
 | `mika_wait_task` | `task_id`、`timeout_s`（可选，默认 30，最多 50） | 等到状态变了（比如开始等你回答、做完了）或者到时间，再返回状态。进度说明变了不算，不会一步一返回。 |
 | `mika_answer` | `task_id`、`text` | 回答 Mika 在这个任务里问的问题。 |
 | `mika_steer_task` | `task_id`、`text` | 向 running 任务追加要求（最多 4000 字符），保留任务 ID 和上下文。返回 accepted 与 message_id，不代表已经执行。 |
-| `mika_cancel_task` | `task_id` | 停下这个任务。 |
-| `mika_list_tasks` | `limit`（可选，默认 10） | 电脑交来的最近几个任务，新的在前。 |
+| `mika_cancel_task` | `task_id` | 停下这个任务。返回 `accepted`(和 CLI 接口同名):`true` 只表示停止请求已交给任务,查到 `cancelled` 才算停了;`false` 带 `status` 表示任务早已结束。 |
+| `mika_list_tasks` | `limit`（可选，默认 10）、`before`（可选） | 电脑交来的最近几个任务，新的在前；每项和 `mika_task_status` 同样的字段。还有更早的会带 `next_before`，作为下一页的 `before`（和 CLI 接口 `GET /tasks` 同一套）。 |
+| `mika_upload_file` | 先 `name`、`size`；再 `upload_id`、`offset`、`data`（Base64，每块最多 128 KiB）；放弃用 `upload_id`、`discard: true` | 分块上传任务附件。第一次返回 `upload_id`，之后每块返回 `next_offset`。每批最多 9 件、合计 200 MiB，和 CLI `--attach` 同一套。 |
+| `mika_download_file` | `task_id`、`file_id`、`offset`（可选，默认 0） | 读任务导出文件（见状态里的 `files`）的一块：`offset`、Base64 `data`、总字节数 `size`、下一块 `next_offset`（读完为 null）。 |
+| `mika_export_task` | `task_id`（任务或运行编号）、`events`（可选，`jsonl`）、`offset`（可选） | 这一轮的脱敏运行记录，和 CLI `task export` 同一份。默认一个 JSON 对象；`events: "jsonl"` 时放在 `text` 里，一行一个事件。记录大（经中继超过 1 MiB 会失败）时带 `offset`（从 0 起）分块读，字段和 CLI 接口分块导出相同：Base64 `data`、`size`、`next_offset`、整份 `sha256`。 |
 
 状态有这几种：
 

@@ -24,6 +24,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.ui.theme.MikaIcons
@@ -112,11 +114,25 @@ fun SearchField(
     }
 }
 
-/** 空状态:一两句居中的说明。 */
+/**
+ * 空状态:一两句居中的说明。
+ * [loading] 为真时是加载态:说明上面多一个转圈(例如「正在加载…」),位置和空状态一致,加载完换成空状态不跳动。
+ */
 @Composable
-fun EmptyNote(text: String, modifier: Modifier = Modifier) {
-    Text(
-        text, modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp),
-        style = MikaType.Body, color = MikaTheme.colors.ink3, textAlign = TextAlign.Center,
-    )
+fun EmptyNote(text: String, modifier: Modifier = Modifier, loading: Boolean = false) {
+    val c = MikaTheme.colors
+    val padded = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 28.dp)
+    if (!loading) {
+        Text(text, padded, style = MikaType.Body, color = c.ink3, textAlign = TextAlign.Center)
+        return
+    }
+    // 合并语义:读屏和测试把转圈和说明当成一个节点
+    Column(
+        padded.semantics(mergeDescendants = true) {},
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        CircularProgressIndicator(Modifier.size(22.dp), color = c.accent, trackColor = c.hair, strokeWidth = 2.dp)
+        Text(text, style = MikaType.Body, color = c.ink3, textAlign = TextAlign.Center)
+    }
 }

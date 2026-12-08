@@ -68,4 +68,20 @@ class FileOutboxStoreTest {
             assertEquals(DeliveryRecord(peer, delivery, DeliveryState.Attempting), restored)
         } finally { dir.deleteRecursively() }
     }
+
+    @Test fun endedDeliveriesAreTrimmedToTheMostRecentWhileUnfinishedOnesStay() {
+        val dir = Files.createTempDirectory("mika-outbox-trim").toFile()
+        try {
+            val file = dir.resolve("outbox.json")
+            val peer = ChannelPeer("local", "owner", "thread")
+            val store = FileOutboxStore(file, maxEnded = 2)
+            store.save(DeliveryRecord(peer, Delivery.Notice("pending", "thread", "p"), DeliveryState.Pending))
+            store.save(DeliveryRecord(peer, Delivery.Notice("attempting", "thread", "a"), DeliveryState.Attempting))
+            listOf(DeliveryState.Delivered, DeliveryState.Failed, DeliveryState.Uncertain, DeliveryState.Delivered)
+                .forEachIndexed { i, state -> store.save(DeliveryRecord(peer, Delivery.Notice("ended$i", "thread", "e"), state)) }
+            val expected = listOf("pending", "attempting", "ended2", "ended3")
+            assertEquals(expected, store.all().map { it.delivery.id })
+            assertEquals(expected, FileOutboxStore(file).all().map { it.delivery.id })
+        } finally { dir.deleteRecursively() }
+    }
 }

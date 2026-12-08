@@ -70,14 +70,11 @@ internal suspend fun testDecisionConnection(model: DecisionModel): Boolean {
 fun JevSettingsScreen(settings: DecisionSettings, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var config by remember(settings) { mutableStateOf(settings.state.value) }
-    // Secrets deliberately stay out of rememberSaveable and the Android saved-state bundle.
-    var key by remember(settings) {
-        mutableStateOf(
-            settings.apiKey().ifBlank {
-                if (JevPreset.of(settings.state.value) == JevPreset.Google) settings.storedGeminiApiKey() else ""
-            },
-        )
-    }
+    // 输入框里显示的是「从 Gemini 服务商借用的 Key」还是「用户手填的显式 Key」(见 [JevKeyInput])。
+    // 借用态下点保存/测试传空串,真正走「持久化空显式 Key + 运行时按 Gemini 密钥池轮换」。
+    // Secrets deliberately stay out of rememberSaveable and the saved-state bundle.
+    var keyInput by remember(settings) { mutableStateOf(JevKeyInput.atStart(settings)) }
+    val key = keyInput.text
     var preset by remember(settings) { mutableStateOf(JevPreset.of(config)) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<Int?>(null) }
@@ -87,7 +84,7 @@ fun JevSettingsScreen(settings: DecisionSettings, onBack: () -> Unit) {
         if (!busy) {
             val endpointChanged = next.endpoint != config.endpoint
             val modelChanged = next.model != config.model
-            if (endpointChanged) key = ""
+            if (endpointChanged) keyInput = keyInput.endpointChanged()
             if (endpointChanged || modelChanged) preset = JevPreset.of(next)
             config = if (endpointChanged || modelChanged) {
                 next.copy(protocol = DecisionConfig.inferredProtocol(next.endpoint, next.model))
@@ -98,22 +95,22 @@ fun JevSettingsScreen(settings: DecisionSettings, onBack: () -> Unit) {
         }
     }
     val aiPlatformUnsupported = DecisionConfig.isAiPlatformEndpoint(config.endpoint)
-    val canSave = settings.canSave(config, key) && !aiPlatformUnsupported
-    val canTest = settings.canTest(config, key) && !aiPlatformUnsupported
+    val canSave = settings.canSave(config, keyInput.explicit) && !aiPlatformUnsupported
+    val canTest = settings.canTest(config, keyInput.explicit) && !aiPlatformUnsupported
     JevSettingsContent(config, key, preset, busy, notice,
         canSave = canSave,
         canTest = canTest,
         aiPlatformUnsupported = aiPlatformUnsupported,
         onConfig = ::edit,
-        onKey = { if (!busy) { key = it; notice = null } },
+        onKey = { if (!busy) { keyInput = keyInput.typed(it); notice = null } },
         onPreset = { p ->
             if (!busy) {
-                if (p == JevPreset.Google) {
-                    if (p.endpoint != config.endpoint || key.isBlank()) {
-                        key = settings.storedGeminiApiKey()
-                    }
-                } else if (p.endpoint != null && p.endpoint != config.endpoint) {
-                    key = ""
+                // 切到 Google 预设且当前没有手填 Key 时,自动展示服务商的 Key 并回到借用态
+                keyInput = if (p == JevPreset.Google) {
+                    JevKeyInput.onGooglePreset(keyInput, settings.storedGeminiApiKey(),
+                        endpointChanged = p.endpoint != null && p.endpoint != config.endpoint)
+                } else {
+                    JevKeyInput.onOtherPreset(keyInput, endpointChanged = p.endpoint != null && p.endpoint != config.endpoint)
                 }
                 preset = p
                 val nextEndpoint = p.endpoint ?: config.endpoint
@@ -131,14 +128,17 @@ fun JevSettingsScreen(settings: DecisionSettings, onBack: () -> Unit) {
                 busy = true
                 notice = null
                 val next = config
-                val apiKey = key
+                val apiKey = keyInput.explicit
                 scope.launch {
                     try {
                         withContext(Dispatchers.IO) { settings.save(next, apiKey) }
                         config = settings.state.value
-                        key = apiKey.trim().ifBlank {
-                            if (JevPreset.of(settings.state.value) == JevPreset.Google) settings.storedGeminiApiKey() else ""
-                        }
+                        // 存的就是空显式 Key 的 Google 预设:仍处于借用态,继续展示服务商的 Key
+                        keyInput = JevKeyInput.afterSave(
+                            savedExplicit = apiKey,
+                            savedIsGoogle = JevPreset.of(config) == JevPreset.Google,
+                            storedGemini = settings.storedGeminiApiKey(),
+                        )
                         notice = R.string.jev_saved
                     } catch (e: CancellationException) { throw e }
                     catch (_: Exception) { notice = R.string.jev_save_failed }
@@ -151,7 +151,7 @@ fun JevSettingsScreen(settings: DecisionSettings, onBack: () -> Unit) {
                 busy = true
                 notice = null
                 val next = config
-                val apiKey = key
+                val apiKey = keyInput.explicit
                 scope.launch {
                     try {
                         val ok = withContext(Dispatchers.IO) {

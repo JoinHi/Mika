@@ -198,7 +198,8 @@ class TaskService : Service() {
                     triggerCondition = intent.getStringExtra(EXTRA_TRIGGER_CONDITION),
                     preauthorizedCallNumber = intent.getStringExtra(EXTRA_PREAUTHORIZED_CALL_NUMBER),
                     miniappScope = intent.getStringExtra(EXTRA_MINIAPP),
-                    miniappFeed = intent.getStringExtra(EXTRA_MINIAPP_FEED))
+                    miniappFeed = intent.getStringExtra(EXTRA_MINIAPP_FEED),
+                    channelPeer = triggerChannelPeer(intent))
             } finally { TriggerHandoffWake.release() }
             ACTION_START_WORKFLOW -> {
                 workflowStarts.incrementAndGet()
@@ -413,6 +414,7 @@ class TaskService : Service() {
         internal const val EXTRA_ATTENDANCE = "attendance"
         internal const val EXTRA_CHANNEL_ID = "channel_id"
         internal const val EXTRA_PEER_ID = "peer_id"
+        internal const val EXTRA_TRIGGER_CHANNEL_THREAD = "trigger_channel_thread"
         internal const val EXTRA_CHANNEL_MESSAGE_ID = "channel_message_id"
         internal const val EXTRA_ANSWER = "answer"
         /** 通知按钮所属任务的编号([TaskRun.key])。 */
@@ -536,7 +538,7 @@ class TaskService : Service() {
          */
         fun startTrigger(context: Context, goal: String, threadId: String, windowKey: String,
             checkGoal: String? = null, condition: String? = null, preauthorizedCallNumber: String? = null,
-            miniappId: String? = null, miniappFeed: String? = null) {
+            miniappId: String? = null, miniappFeed: String? = null, channelPeer: ChannelPeer? = null) {
             if (FeatureFlags.get(context).quitRequested()) return
             val checking = checkGoal != null
             // 闹钟广播一结束系统就不再撑 CPU:撑到服务处理完这次启动(见 [TriggerHandoffWake])
@@ -552,6 +554,9 @@ class TaskService : Service() {
                         }
                         if (miniappId != null) putExtra(EXTRA_MINIAPP, miniappId)
                         if (miniappId != null && miniappFeed != null) putExtra(EXTRA_MINIAPP_FEED, miniappFeed)
+                        // 条件检查那一轮不带渠道:只读检查,不该往渠道发;动作那一轮才发回建计划的渠道
+                        if (channelPeer != null && !checking) putExtra(EXTRA_CHANNEL_ID, channelPeer.channelId)
+                            .putExtra(EXTRA_PEER_ID, channelPeer.peerId).putExtra(EXTRA_TRIGGER_CHANNEL_THREAD, channelPeer.threadId)
                     })
             } catch (e: Exception) {
                 TriggerHandoffWake.release()

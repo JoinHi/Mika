@@ -5,7 +5,10 @@ import com.wangzan101.mika.R
 import com.wangzan101.mika.core.cap.mcp.HttpMcpEndpoint
 import com.wangzan101.mika.core.cap.mcp.LegacySseMcpEndpoint
 import com.wangzan101.mika.core.cap.mcp.McpCatalog
+import com.wangzan101.mika.core.cap.mcp.McpEndpoint
 import com.wangzan101.mika.core.cap.mcp.McpOAuth
+import com.wangzan101.mika.core.cap.mcp.McpRpcEndpoint
+import com.wangzan101.mika.core.cap.mcp.ResilientMcpEndpoint
 import com.wangzan101.mika.core.cap.mcp.McpOAuthException
 import com.wangzan101.mika.core.cap.mcp.McpOAuthTokens
 import com.wangzan101.mika.core.cap.mcp.McpPackageSpec
@@ -332,15 +335,7 @@ class McpServerStore(
 
     suspend fun test(config: McpServerConfig, workspace: String = SETTINGS_WORKSPACE): Result<McpTestResult> {
         validate(config)?.let { return Result.failure(IllegalArgumentException(it)) }
-        val headers = try {
-            authHeaders(config)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _health.update { it + (config.id to healthFailure(e)) }
-            return Result.failure(e)
-        }
-        val endpoint = open(config, headers, workspace).getOrElse { e ->
+        val endpoint = openOnce(config, workspace).getOrElse { e ->
             _health.update { it + (config.id to healthFailure(e)) }
             return Result.failure(e)
         }
@@ -428,7 +423,7 @@ class McpServerStore(
         workspace: String,
     ): Result<McpConnection> {
         val result = try {
-            open(config, if (config.transport == "stdio") emptyMap() else authHeaders(config), workspace)
+            open(config, workspace)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -454,11 +449,20 @@ class McpServerStore(
         return connection
     }
 
-    private suspend fun open(
+    /**
+     * 任务里用的连接:连接中途断了(SSE 流断、stdio 进程退出、会话 404)时下一次调用先重新连接握手,
+     * 不让之后每次调用都等满超时。
+     */
+    private suspend fun open(config: McpServerConfig, workspace: String): Result<McpEndpoint> =
+        openOnce(config, workspace).map { first ->
+            ResilientMcpEndpoint(first) { openOnce(config, workspace).getOrThrow() }
+        }
+
+    /** 连一次;HTTP 两种传输的请求头(含 OAuth 令牌)每次请求时现取,过期按已有逻辑刷新。 */
+    private suspend fun openOnce(
         config: McpServerConfig,
-        headers: Map<String, String>,
         workspace: String,
-    ): Result<com.wangzan101.mika.core.cap.mcp.McpEndpoint> = try {
+    ): Result<McpRpcEndpoint> = try {
         when (config.transport) {
             "stdio" -> {
                 val launcher = stdio ?: throw IllegalStateException("stdio MCP servers are not available on this build")
@@ -479,18 +483,20 @@ class McpServerStore(
                     serverId = config.id, command = argv, launcher = launcher, workspace = workspace,
                     environment = environment, timeoutSec = config.timeoutSec,
                     clientName = "Mika", clientVersion = BuildConfig.VERSION_NAME,
-                ).map { it as com.wangzan101.mika.core.cap.mcp.McpEndpoint }
+                ).map { it as McpRpcEndpoint }
             }
             "http-sse" -> LegacySseMcpEndpoint.connect(
                 serverId = config.id, url = config.url, http = http,
-                headers = headers, timeoutSec = config.timeoutSec,
+                timeoutSec = config.timeoutSec,
                 clientName = "Mika", clientVersion = BuildConfig.VERSION_NAME,
-            ).map { it as com.wangzan101.mika.core.cap.mcp.McpEndpoint }
+                headerSource = { authHeaders(config) },
+            ).map { it as McpRpcEndpoint }
             else -> HttpMcpEndpoint.connect(
                 serverId = config.id, url = config.url, http = http,
-                headers = headers, timeoutSec = config.timeoutSec,
+                timeoutSec = config.timeoutSec,
                 clientName = "Mika", clientVersion = BuildConfig.VERSION_NAME,
-            ).map { it as com.wangzan101.mika.core.cap.mcp.McpEndpoint }
+                headerSource = { authHeaders(config) },
+            ).map { it as McpRpcEndpoint }
         }
     } catch (e: CancellationException) {
         throw e

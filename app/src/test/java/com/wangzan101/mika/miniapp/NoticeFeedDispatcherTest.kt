@@ -82,7 +82,14 @@ class NoticeFeedDispatcherTest {
         log = { logs += it },
         matchBudgetMs = matchBudgetMs,
         warn = { warns += it },
+        matchers = matchers,
     )
+
+    /** 每次匹配一条线程，记下来；[letStrayMatchFinish] 等它们跑完，不靠睡固定时长。 */
+    private val matchThreads = java.util.concurrent.CopyOnWriteArrayList<Thread>()
+    private val matchers = java.util.concurrent.Executor { r ->
+        Thread(r, "test-notice-match").apply { isDaemon = true; matchThreads += this; start() }
+    }
 
     /** 建一个小应用，把它的数据来源 [feed] 记成 [state]。 */
     private fun create(m: MiniAppManifest, feed: String, state: FeedState, html: String): String {
@@ -296,8 +303,8 @@ class NoticeFeedDispatcherTest {
         return parcel.copy(feeds = listOf(f.copy(on = FeedOn(notification = f.on.notification!!.copy(match = slowFirst)))))
     }
 
-    /** 等被扔下的那次匹配跑完（20 个 a 在 JVM 上是几十到几百毫秒）。 */
-    private fun letStrayMatchFinish() = Thread.sleep(1_500)
+    /** 等被扔下的那次匹配跑完（20 个 a 在 JVM 上是几十到几百毫秒）：直接等匹配线程结束。 */
+    private fun letStrayMatchFinish() = matchThreads.forEach { it.join() }
 
     @Test fun normalRegexSurvivesOneSlowMatch() = runTest {
         val id = parcelApp(m = sometimesSlowParcel())

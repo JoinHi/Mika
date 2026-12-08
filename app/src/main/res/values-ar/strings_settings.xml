@@ -340,7 +340,7 @@
         <item quantity="other">%1$d MB</item>
     </plurals>
     <string name="settings_workspace_size_limit">حد مساحة العمل الواحدة</string>
-    <string name="settings_workspace_size_limit_sub">مساحة التخزين لمرفقات المحادثة والملفات المستوردة من الجهاز. الافتراضي 4 GB.</string>
+    <string name="settings_workspace_size_limit_sub">مساحة لكل مساحة عمل، ويُحتسب كل ما يُحفظ فيها: الملفات التي تُنشأ في وضع الحماية، ومرفقات المحادثة، والملفات المستوردة من الجهاز، والصور الواردة من تطبيقات الدردشة، والملفات المرسلة من الحاسوب. الافتراضي 4 GB.</string>
     <plurals name="settings_workspace_size_limit_gb_n">
         <item quantity="zero">%1$d GB</item>
         <item quantity="one">%1$d GB</item>

@@ -41,12 +41,14 @@ class RemoteEndpoints(
             log?.let { RemoteTaskLog.origin(req).let { (via, from) -> LoggedRemoteTasks(scoped, it, via, from) } } ?: scoped
         }
         val service = RemoteTaskService(scopedTasks, records = records?.scope(owner), paused = paused)
-        val rpc = McpRpc(McpTaskTools(service, device.takeIf { deviceAccess }, calls.takeIf { deviceAccess }, miniapps(), miniappInstall), serverVersion) { _, name -> seen(req, name) }
+        // 亮屏/通话/小应用:MCP 工具和 HTTP 接口用同一份
+        val phone = com.wangzan101.mika.core.mcp.PhoneTools(device.takeIf { deviceAccess }, calls.takeIf { deviceAccess }, miniapps(), miniappInstall, paused)
+        val rpc = McpRpc(McpTaskTools(service, phone), serverVersion) { _, name -> seen(req, name) }
         if (req.path == McpRpc.PATH) return rpc.handle(req)
         if (req.path == RemoteTaskApi.ROOT || req.path.startsWith("${RemoteTaskApi.ROOT}/")) {
             seen(req, req.header("x-mika-client")?.take(64))
             if (companionApi != null && CompanionApi.owns(req.path)) return companionApi.handle(req)
-            val api = RemoteTaskApi(service, serverVersion, device.takeIf { deviceAccess }, history.takeIf { historyAccess }, companion = companion != null)
+            val api = RemoteTaskApi(service, serverVersion, device.takeIf { deviceAccess }, history.takeIf { historyAccess }, companion = companion != null, phone = phone)
             return api.handle(req)
         }
         return RemoteTaskApi.error(404, "not_found", "No such endpoint")

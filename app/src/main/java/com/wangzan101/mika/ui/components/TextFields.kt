@@ -35,6 +35,19 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import com.wangzan101.mika.R
+import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaMotion
 import com.wangzan101.mika.ui.theme.MikaShapes
 import com.wangzan101.mika.ui.theme.MikaTheme
@@ -43,6 +56,8 @@ import com.wangzan101.mika.ui.theme.MikaType
 /**
  * App 内统一的输入框:浅灰底、圆角、不描边;标签在框上方,说明和出错提示在框下方。
  * 参数和顺序照 Material 的 OutlinedTextField,调用方直接换名字即可。
+ * [secret] 为真时是密钥/口令框:默认显示成圆点,末尾一个小眼睛([SecretToggle])切换明文,
+ * 没指定键盘类型时用密码键盘(输入法不记词)。
  */
 @Composable
 fun MikaTextField(
@@ -66,12 +81,13 @@ fun MikaTextField(
     singleLine: Boolean = false,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     minLines: Int = 1,
+    secret: Boolean = false,
 ) {
     var tfv by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(TextFieldValue(value)) }
     if (tfv.text != value) tfv = tfv.copy(text = value, selection = androidx.compose.ui.text.TextRange(value.length))
     MikaTextField(tfv, { tfv = it; if (it.text != value) onValueChange(it.text) }, modifier, enabled, readOnly, textStyle, label, placeholder,
         leadingIcon, trailingIcon, prefix, suffix, supportingText, isError, visualTransformation, keyboardOptions, keyboardActions,
-        singleLine, maxLines, minLines)
+        singleLine, maxLines, minLines, secret)
 }
 
 /** 带光标位置的版本(需要自己控制选区时用)。 */
@@ -97,8 +113,20 @@ fun MikaTextField(
     singleLine: Boolean = false,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     minLines: Int = 1,
+    secret: Boolean = false,
 ) {
     val c = MikaTheme.colors
+    var revealed by remember { mutableStateOf(false) }
+    val visual = if (secret && !revealed) PasswordVisualTransformation() else visualTransformation
+    val keyboard = if (secret && keyboardOptions.keyboardType == KeyboardType.Unspecified) {
+        keyboardOptions.copy(keyboardType = KeyboardType.Password, autoCorrectEnabled = false)
+    } else keyboardOptions
+    val trailing: (@Composable () -> Unit)? = if (!secret) trailingIcon else ({
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            trailingIcon?.invoke()
+            SecretToggle(revealed, { revealed = !revealed }, enabled = enabled)
+        }
+    })
     val reduce = MikaTheme.reduceMotion
     val fieldBg by animateColorAsState(if (isError) c.badSoft else c.fill, MikaMotion.switch(reduce), label = "tf-bg")
     val labelColor by animateColorAsState(if (isError) c.bad else c.ink2, MikaMotion.switch(reduce), label = "tf-label")
@@ -113,9 +141,9 @@ fun MikaTextField(
         BasicTextField(
             value, onValueChange, modifier.fillMaxWidth(),
             enabled = enabled, readOnly = readOnly, textStyle = base,
-            keyboardOptions = keyboardOptions, keyboardActions = keyboardActions,
+            keyboardOptions = keyboard, keyboardActions = keyboardActions,
             singleLine = singleLine, maxLines = maxLines, minLines = minLines,
-            visualTransformation = visualTransformation, cursorBrush = SolidColor(c.accent),
+            visualTransformation = visual, cursorBrush = SolidColor(c.accent),
             decorationBox = { inner ->
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)
@@ -134,7 +162,7 @@ fun MikaTextField(
                         inner()
                     }
                     suffix?.let { adorn(it) }
-                    trailingIcon?.let { adorn(it) }
+                    trailing?.let { adorn(it) }
                 }
             },
         )
@@ -149,5 +177,21 @@ fun MikaTextField(
                 }
             }
         }
+    }
+}
+
+/**
+ * 密钥/口令输入框末尾的小眼睛:点一下在圆点和明文之间切换。[MikaTextField] 的 `secret` 自带它,
+ * 自己排版的输入框(下划线样式、卡片里的输入行)直接放这个按钮,状态由调用方记。
+ */
+@Composable
+fun SecretToggle(revealed: Boolean, onToggle: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    val label = stringResource(if (revealed) R.string.hide else R.string.show)
+    Box(
+        modifier.size(32.dp).clip(CircleShape)
+            .clickable(enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onToggle),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (revealed) MikaIcons.EyeOff else MikaIcons.Eye, label, Modifier.size(18.dp), tint = MikaTheme.colors.ink3)
     }
 }

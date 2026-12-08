@@ -65,4 +65,5 @@
     <string name="capsule_voice_not_ready">音声入力の準備ができていません · タップ</string>
     <string name="capsule_voice_service_need_mic">音声認識がまだ録音できません · タップ</string>
     <string name="capsule_voice_open">Mika を開く</string>
+    <string name="voice_tts_shut_down">%1$s はプロバイダーによって提供終了になりました。読み上げはシステム音声に切り替わりました。別のモデルを使う場合は下で選び直してください。</string>
 </resources>

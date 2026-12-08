@@ -290,6 +290,20 @@ class MemoryStoreTest {
         assertEquals("用户住在 张江", s.update(a.item.id, "用户住在\t\t张江", null, null).getOrThrow().item.content)
     }
 
+    /** 输入框里显示的字数按存进去的样子算:多打的空白不算数,和能不能存得进去对得上。 */
+    @Test fun storedLengthCountsWhatGetsSaved() {
+        assertEquals(0, MemoryStore.storedLength("   "))
+        // 换行和连续空白压成一个空格、首尾空白不算数
+        assertEquals(10, MemoryStore.storedLength("  用户住在\n浦东   张江 "))
+        // 200 个字加首尾多余的空白:显示 200,存得进去
+        assertEquals(200, MemoryStore.storedLength("  " + "字".repeat(200) + "  \n"))
+        // 真到 201 个字:显示 201,存不进去
+        assertEquals(201, MemoryStore.storedLength("字".repeat(201)))
+        val s = store()
+        assertTrue(s.add(MemoryKind.fact, "  " + "字".repeat(200) + "  \n", emptyList(), said).isSuccess)
+        assertEquals("too_long", rejectCode(s.add(MemoryKind.fact, "字".repeat(201), emptyList(), said)))
+    }
+
     @Test fun replacesNotSetWhenContentUnchanged() {
         val s = store()
         val a = s.add(MemoryKind.fact, "用户住在浦东", emptyList(), said).getOrThrow()

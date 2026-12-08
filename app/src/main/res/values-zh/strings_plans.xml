@@ -136,4 +136,6 @@
     <string name="plans_none_completed">还没有已完成的单次任务</string>
     <string name="plans_exit_after_title">定时任务跑完后退出 Mika</string>
     <string name="plans_exit_after_sub">定时任务跑完、没有别的任务在跑时，Mika 自动退出并停掉后台服务（包括电脑连接和微信）。下一个定时任务照常准时运行；打开 Mika 就全部恢复。</string>
+    <string name="plans_screen_off_unsupported">这台手机锁屏时不能自动运行（安卓 13 以下）。手机步骤会等你解锁后再做</string>
+    <string name="plans_screen_off_unsupported_value">不支持</string>
 </resources>

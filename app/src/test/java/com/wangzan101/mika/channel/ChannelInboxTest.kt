@@ -29,14 +29,14 @@ class ChannelInboxTest {
         assertEquals("a1", inbox.textReplyTo("a1", "the blue one", quotesMessage = false))
     }
 
-    @Test fun imageFailureBecomesNoticeAndIsAcknowledgedWithoutInput() = runTest {
+    @Test fun noticeOnlyBecomesNoticeAndIsAcknowledgedWithoutInput() = runTest {
         val received = mutableListOf<ChannelInput>()
         var acked = 0
-        inbox(null).dispatch(PendingChannelMessage("m1", peer, "images failed", imageFailure = true),
+        inbox(null).dispatch(PendingChannelMessage("m1", peer, "images failed", noticeOnly = true),
             ChannelInputSink { received += it }, acknowledge = { acked++ })
         assertTrue(received.isEmpty())
         assertEquals(1, acked)
-        assertEquals("any:image-failed:thread:m1", notices.single().id)
+        assertEquals("any:notice:thread:m1", notices.single().id)
 
         inbox(null).dispatch(PendingChannelMessage("m2", peer, "hi", replyToAskId = "a1", requireMatchingAsk = true),
             ChannelInputSink { received += it }, acknowledge = { acked++ })

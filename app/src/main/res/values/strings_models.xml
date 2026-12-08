@@ -292,6 +292,7 @@
     <string name="models_group_members">Members</string>
     <string name="models_group_member_count">%1$d models</string>
     <string name="models_group_no_members">No members yet. Add at least one model.</string>
+    <string name="models_group_all_members_added">All available models are already in this group.</string>
     <string name="models_group_priority">Priority %1$d</string>
     <string name="models_group_up">Up</string>
     <string name="models_group_down">Down</string>

@@ -63,4 +63,5 @@
     <string name="capsule_voice_not_ready">음성 입력이 준비되지 않았어요 · 누르기</string>
     <string name="capsule_voice_service_need_mic">음성 인식이 아직 녹음할 수 없어요 · 누르기</string>
     <string name="capsule_voice_open">Mika 열기</string>
+    <string name="voice_tts_shut_down">%1$s 모델이 제공업체에서 종료되었습니다. 읽어 주기는 이제 시스템 음성을 사용합니다. 다른 모델을 원하면 아래에서 다시 선택하세요.</string>
 </resources>

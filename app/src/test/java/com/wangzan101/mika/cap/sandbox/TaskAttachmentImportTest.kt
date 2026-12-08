@@ -1,5 +1,6 @@
 package com.wangzan101.mika.cap.sandbox
 
+import com.wangzan101.mika.core.cap.sandbox.SANDBOX_WORKSPACE_MAX_BYTES
 import com.wangzan101.mika.core.workspace.SandboxTree
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -45,12 +46,12 @@ class TaskAttachmentImportTest {
             assertEquals("keep", existing.readText())
         }
         check(AttachmentFailureReason.LOW_DEVICE_SPACE, { Attachments.MIN_FREE - 1 }, { 0 }, 1)
-        check(AttachmentFailureReason.WORKSPACE_LIMIT, { Attachments.MIN_FREE }, { Attachments.WORKSPACE_MAX + 1 }, 1)
+        check(AttachmentFailureReason.WORKSPACE_LIMIT, { Attachments.MIN_FREE }, { SANDBOX_WORKSPACE_MAX_BYTES + 1 }, 1)
         var freeChecks = 0
         check(AttachmentFailureReason.LOW_DEVICE_SPACE, { if (freeChecks++ == 0) Attachments.MIN_FREE else 0 }, { 0 }, 16L shl 20)
         var usedChecks = 0
         check(AttachmentFailureReason.WORKSPACE_LIMIT, { Attachments.MIN_FREE },
-            { if (usedChecks++ == 0) Attachments.WORKSPACE_MAX else Attachments.WORKSPACE_MAX + 1 }, 16L shl 20)
+            { if (usedChecks++ == 0) SANDBOX_WORKSPACE_MAX_BYTES else SANDBOX_WORKSPACE_MAX_BYTES + 1 }, 16L shl 20)
         check(AttachmentFailureReason.TOO_LARGE, { Attachments.MIN_FREE }, { 0 }, Attachments.MAX_BYTES + 1)
     }
 
@@ -58,11 +59,11 @@ class TaskAttachmentImportTest {
         val ws = temp.newFolder()
         val twoMiB = 2L shl 20
         // 单文件上限收到 1 MiB 档:2 MiB 的文件被拒
-        val lowered = AttachmentLimits(maxFileBytes = 1L shl 20, workspaceMaxBytes = Attachments.WORKSPACE_MAX)
+        val lowered = AttachmentLimits(maxFileBytes = 1L shl 20, workspaceMaxBytes = SANDBOX_WORKSPACE_MAX_BYTES)
         val refused = Attachments.importOne(ws, JVM_GATE, "a", { Attachments.MIN_FREE }, { 0 }, { bytes(twoMiB) }, limits = lowered)
         assertEquals(listOf(AttachmentFailure("a", AttachmentFailureReason.TOO_LARGE)), refused.failures)
         // 放宽到 4 MiB 档后同一个文件放行
-        val raised = AttachmentLimits(maxFileBytes = 4L shl 20, workspaceMaxBytes = Attachments.WORKSPACE_MAX)
+        val raised = AttachmentLimits(maxFileBytes = 4L shl 20, workspaceMaxBytes = SANDBOX_WORKSPACE_MAX_BYTES)
         val accepted = Attachments.importOne(ws, JVM_GATE, "a", { Attachments.MIN_FREE }, { 0 }, { bytes(twoMiB) }, limits = raised)
         assertEquals(listOf("/workspace/inbox/a" to twoMiB), accepted.added)
         assertTrue(accepted.failures.isEmpty())

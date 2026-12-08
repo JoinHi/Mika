@@ -6,7 +6,6 @@ import com.wangzan101.mika.channel.ChannelPlaceholders
 import com.wangzan101.mika.core.agent.AttachmentLines
 import com.wangzan101.mika.core.cap.telegram.TelegramAccount
 import com.wangzan101.mika.core.cap.telegram.TelegramApi
-import com.wangzan101.mika.core.cap.telegram.TelegramApiException
 import com.wangzan101.mika.core.cap.telegram.TelegramMessage
 import com.wangzan101.mika.core.cap.telegram.TelegramUpdate
 import com.wangzan101.mika.core.run.Channel
@@ -14,6 +13,7 @@ import com.wangzan101.mika.core.run.ChannelInputSink
 import com.wangzan101.mika.core.run.ChannelPeer
 import com.wangzan101.mika.core.run.Delivery
 import com.wangzan101.mika.core.run.SendOutcome
+import com.wangzan101.mika.core.run.sendOutcomeOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -76,12 +76,8 @@ class TelegramChannel(
                 placeholders.sent(delivery, sentId)
                 placeholders.retire(delivery) { api.deleteMessage(account.botToken, account.ownerChatId, it) }
                 SendOutcome.Delivered
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: TelegramApiException) {
-                SendOutcome.Failed
-            } catch (_: IOException) {
-                SendOutcome.Uncertain
+            } catch (e: Exception) {
+                sendOutcomeOf(e)
             }
             log("${delivery::class.simpleName} send $outcome in ${(System.nanoTime() - started) / 1_000_000} ms")
             outcome
@@ -103,12 +99,8 @@ class TelegramChannel(
             try {
                 api.sendPhoto(account.botToken, account.ownerChatId, bytes, "mika-image.png")
                 SendOutcome.Delivered
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: TelegramApiException) {
-                SendOutcome.Failed
-            } catch (_: IOException) {
-                SendOutcome.Uncertain
+            } catch (e: Exception) {
+                sendOutcomeOf(e)
             }
         }
 
@@ -137,9 +129,13 @@ class TelegramChannel(
 
             val rawText = composePromptText(message)
             val askId = inbox.inputAskId(peer.threadId)
-            val images = resolveImages(message, peer, account)
+            val unsupported = inbox.isUnsupported(rawText,
+                hasImages = directImageOf(message) != null, otherAttachments = message.hasNonImageAttachment())
+            val images = if (unsupported) emptyList() else resolveImages(message, peer, account)
 
-            if (images.isEmpty()) {
+            if (unsupported) {
+                store.journal(messageId, peer, inbox.unsupportedText(), noticeOnly = true, expectedAccount = account)
+            } else if (images.isEmpty()) {
                 if (rawText.isBlank()) continue
                 // Skip bare `/start` pairing echoes once already paired.
                 if (TelegramApi.extractStartPayload(rawText) != null || rawText == "/start") continue
@@ -171,7 +167,7 @@ class TelegramChannel(
                     throw e
                 } catch (_: Exception) {
                     if (!current(account, input)) return@withLock null
-                    store.journal(messageId, peer, imageFailureText(), imageFailure = true, expectedAccount = account)
+                    store.journal(messageId, peer, imageFailureText(), noticeOnly = true, expectedAccount = account)
                 }
             }
             if (!current(account, input)) return@withLock null

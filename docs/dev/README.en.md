@@ -12,6 +12,10 @@ Apart from the knowledge format, the developer docs are in Chinese for now.
 | --- | --- |
 | [architecture.md](architecture.md) | The overall structure as the code stands, with class names and file paths: main loop, tools, phone control, browser, sandbox, computer access, knowledge and skills |
 | [roadmap.md](roadmap.md) | Done, next, known issues and deferred items |
+| [capabilities.md](capabilities.md) | Capability modules (split out of architecture section 6): phone, web, sandbox, vision, video, sub-tasks, computer access (Chinese) |
+| [ui.md](ui.md) | UI and visibility (section 15): theme, navigation, chat screen, floating capsule, diagnostics, app language (Chinese) |
+| [voice-input.md](voice-input.md) | Voice input (section 16): voice catalog, engine choice, on-device recognition (Chinese) |
+| [calls.md](calls.md) | AI phone calls and voice calls (section 19) (Chinese) |
 
 ## Writing knowledge and skills
 

@@ -41,8 +41,9 @@ internal fun allCapabilitiesDispatcher() = toolDispatcher(FakeScreen(), web = Fa
             override suspend fun read(kind: String, args: JsonObject): JsonObject = error("read call reached phone data")
             override suspend fun write(kind: String, args: JsonObject): JsonObject = error("read call reached phone data")
             override suspend fun sendSms(to: String, text: String, sim: String?): JsonObject = error("read call reached phone data")
-        }, mediaImporter = com.wangzan101.mika.core.cap.phonedata.MediaImporter { _, _ -> error("read call reached media import") }, wechatOwner = com.wangzan101.mika.core.cap.wechat.WechatOwnerPort {
-            com.wangzan101.mika.core.cap.wechat.WechatOwnerResult(com.wangzan101.mika.core.cap.wechat.WechatOwnerResult.Status.Unavailable)
+        }, mediaImporter = com.wangzan101.mika.core.cap.phonedata.MediaImporter { _, _ -> error("read call reached media import") }, channelOwner = object : com.wangzan101.mika.core.cap.channel.ChannelOwnerPort {
+            override fun channels() = emptyList<String>()
+            override suspend fun send(text: String, channel: String?) = com.wangzan101.mika.core.cap.channel.ChannelOwnerResult(com.wangzan101.mika.core.cap.channel.ChannelOwnerResult.Status.Unavailable)
         }, miniapps = NoMiniApps)
 
 private object NoVideoPort : com.wangzan101.mika.core.cap.video.VideoPort {

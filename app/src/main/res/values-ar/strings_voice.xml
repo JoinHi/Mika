@@ -65,4 +65,5 @@
     <string name="capsule_voice_not_ready">الإدخال الصوتي غير جاهز · انقر</string>
     <string name="capsule_voice_service_need_mic">التعرّف على الكلام لا يستطيع التسجيل بعد · انقر</string>
     <string name="capsule_voice_open">فتح Mika</string>
+    <string name="voice_tts_shut_down">أوقف المزوّد %1$s. تستخدم القراءة بصوت عالٍ الآن صوت النظام؛ اختر نموذجًا آخر أدناه إن أردت.</string>
 </resources>

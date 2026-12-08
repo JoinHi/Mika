@@ -2,16 +2,18 @@ package com.wangzan101.mika.settings
 
 import com.wangzan101.mika.core.agent.GroupPool
 import com.wangzan101.mika.core.agent.PoolMember
+import com.wangzan101.mika.core.agent.RetryingChatModel
 import com.wangzan101.mika.core.model.MemberKey
 import com.wangzan101.mika.core.model.ModelGroup
 import com.wangzan101.mika.core.model.AnthropicModel
-import com.wangzan101.mika.core.model.KeyPoolManager
 import com.wangzan101.mika.core.model.BearerToken
 import com.wangzan101.mika.core.model.ChatModel
 import com.wangzan101.mika.core.model.ClientHeaders
 import com.wangzan101.mika.core.model.GeminiModel
 import com.wangzan101.mika.core.model.ModelEndpoint
 import com.wangzan101.mika.core.model.ModelError
+import com.wangzan101.mika.core.model.ModelFacts
+import com.wangzan101.mika.core.model.OutputLimit
 import com.wangzan101.mika.core.model.ModelRole
 import com.wangzan101.mika.core.model.ModelSession
 import com.wangzan101.mika.core.model.OpenAiCompatModel
@@ -36,7 +38,7 @@ fun ProviderStore.configFor(role: ModelRole): ProviderConfig? = configFor(role, 
 
 /** 按一份有效的角色选择解析代表配置；对话覆盖不会写回全局角色。 */
 internal fun ProviderStore.configFor(role: ModelRole, choices: RoleChoices): ProviderConfig? {
-    // 组按「排在最前的启用成员」给界面一个代表;真正的路由在 modelFor 里按成员走
+    // 组按「排在最前的启用成员」给界面一个代表;真正的路由在 primaryModelFor 里按成员走
     val id = choices.resolveConfig(role)
         ?: choices.resolveGroup(role)?.let(::group)?.enabledMembers?.firstOrNull()?.configId ?: return null
     val cfg = _configs.value.firstOrNull { it.id == id } ?: return null
@@ -79,12 +81,28 @@ fun ProviderStore.untestedMainProvider(mainOverride: ModelChoice? = null): Provi
 }
 
 /**
- * 这个用途用的模型,套好计量;没选、不用时为 null。用量记在 [role] 名下:「用主模型」的看图、轻量调用
- * 记作看图、轻量,服务商和模型是主模型那条配置的。这是 App 里建可调用模型的唯一入口(主动能力走 [proactiveModel])。
+ * 这个用途用的模型,自带这个用途的备援链和重试:App 里建可调用模型的唯一入口(主动能力走 [proactiveModel])。
+ * 一次性的调用(通话摘要、小应用、教 Mika、应用分类……)直接拿它用:一时的故障(限流、5xx、网络)先在同一个模型上重试,
+ * 放弃后换备援链上的下一个,规则和任务主循环同一套([RetryingChatModel])。没选、不用时为 null。
+ * 自己管备援链和重试的(任务主循环、前台)用 [primaryModelFor],免得重试套两层。
+ */
+fun ProviderStore.modelFor(
+    role: ModelRole,
+    session: ModelSession = ModelSession.fresh(),
+    mainOverride: ModelChoice? = null,
+    mainEffort: String? = null,
+): ChatModel? {
+    val primary = primaryModelFor(role, session, mainOverride, mainEffort) ?: return null
+    return RetryingChatModel(listOf(primary) + fallbackChain(role, session, mainOverride, mainEffort).first)
+}
+
+/**
+ * 这个用途选的那一个模型本身,套好计量,不带备援和重试;没选、不用时为 null。用量记在 [role] 名下:「用主模型」的看图、轻量调用
+ * 记作看图、轻量,服务商和模型是主模型那条配置的。只给自己组备援链、自己重试的地方用(任务快照、前台);别处用 [modelFor]。
  * 选了模型组时返回 [GroupPool]:成员各自计量,组本身只负责选择和转移。
  * [session] 是这次调用属于的对话(同一段对话里建的模型都给同一个);服务商声明了会话头的,每个请求都带上它。
  */
-fun ProviderStore.modelFor(
+fun ProviderStore.primaryModelFor(
     role: ModelRole,
     session: ModelSession = ModelSession.fresh(),
     mainOverride: ModelChoice? = null,
@@ -103,8 +121,8 @@ fun ProviderStore.modelFor(
 }
 
 /**
- * [modelFor] 这个用途建出来的模型,一次请求最多等多久(毫秒):配置单独设了读超时的按它(慢速本地推理可调大,#295),
- * 没设的是全局默认;选了模型组时取启用成员里最长的(转移到哪个成员都等得起)。解析和 [modelFor] 一样,建不出模型时为 null。
+ * [primaryModelFor] 这个用途建出来的模型,一次请求最多等多久(毫秒):配置单独设了读超时的按它(慢速本地推理可调大,#295),
+ * 没设的是全局默认;选了模型组时取启用成员里最长的(转移到哪个成员都等得起)。解析和 [primaryModelFor] 一样,建不出模型时为 null。
  */
 fun ProviderStore.readTimeoutMsFor(role: ModelRole): Long? {
     val choices = effectiveRoles()
@@ -265,9 +283,9 @@ fun ProviderStore.clientHeaders(p: Provider): Map<String, String> = headers(p.se
 
 /** 模型单独指定了接口的,按它的协议选适配器、用它的地址;否则按配置的接口类型和地址。Key 都用服务商的。 */
 /**
- * 请求头四种协议一样带。回复上限([ClientSetup.maxOutputTokens])只给 Messages(本来就必填)和 generateContent;
- * Chat Completions 不给(有的模型只认 `max_tokens`、有的只认 `max_completion_tokens`,给错了整个请求被拒,
- * 连接测试就会误报),Responses 也不给(ChatGPT 套餐那条路不收 `max_output_tokens`)。
+ * 请求头四种协议一样带。回复上限([ClientSetup.maxOutputTokens],连接测试、主动能力的短回复用)只给 Messages(本来就必填)
+ * 和 generateContent;没给的按适配器自己的取法([OutputLimit]):模型的回复上限从内置模型资料([ModelFacts.outputTokens],
+ * 按服务商地址查)补进能力里,四个适配器和上下文预留都用它。
  * 读超时([ClientSetup.readTimeoutSeconds])配置了的按它派生 client(共享连接池与代理),慢速本地推理可调大(#295);
  * 没配置用全局默认(120 秒)。派生只在建模型时发生一次,不影响别的模型。
  * 每个适配器外面套 [PageValues.rendering]:小应用页面填进目标的值存的是带不可见标记的原字,发给服务商前才在这一处包成不可信数据。
@@ -286,38 +304,43 @@ private fun ProviderStore.adapter(cfg: ProviderConfig, apiKey: String?, endpoint
         ?.takeIf { it in MODEL_READ_TIMEOUT_SECONDS }
         ?.let { seconds -> defaultHttp.newBuilder().readTimeout(seconds.toLong(), TimeUnit.SECONDS).build() }
         ?: defaultHttp
+    val pool = keyRotation(cfg.providerId)
+    val caps = cfg.capabilities.let { c ->
+        if (c.maxOutputTokens != null) c
+        else c.copy(maxOutputTokens = provider(cfg.providerId)?.baseUrl?.let { ModelFacts.outputTokens(it, cfg.model) })
+    }
     return when (kind) {
         ProviderConfig.Kind.OpenAiCompat ->
             OpenAiCompatModel(
-                baseUrl, apiKey, cfg.model, cfg.capabilities, http, endpoint?.reasoningField, setup.headers,
+                baseUrl, apiKey, cfg.model, caps, http, endpoint?.reasoningField, setup.headers,
                 reasoningEffort = setup.reasoningEffort,
-                keySupplier = { activeApiKey(cfg.providerId) },
-                onKeyRejected = { key, retryMs, status ->
-                    KeyPoolManager.shared.markRejected(cfg.providerId, key, status, retryMs)
-                }
+                keySupplier = pool?.nextKey,
+                onKeyRejected = pool?.onKeyRejected,
             )
         ProviderConfig.Kind.Anthropic -> AnthropicModel(
-            baseUrl, apiKey.orEmpty(), cfg.model, cfg.capabilities, http,
+            baseUrl, apiKey.orEmpty(), cfg.model, caps, http,
             maxTokens = setup.maxOutputTokens,
             headers = setup.headers, reasoningEffort = setup.reasoningEffort, thinkingTypes = setup.thinkingTypes,
+            keySupplier = pool?.nextKey,
+            onKeyRejected = pool?.onKeyRejected,
         )
         ProviderConfig.Kind.Gemini ->
             GeminiModel(
-                baseUrl, apiKey.orEmpty(), cfg.model, cfg.capabilities, http, setup.headers, setup.maxOutputTokens,
+                baseUrl, apiKey.orEmpty(), cfg.model, caps, http, setup.headers, setup.maxOutputTokens,
                 reasoningEffort = setup.reasoningEffort,
-                keySupplier = { activeApiKey(cfg.providerId) },
-                onKeyRejected = { key, retryMs, status ->
-                    KeyPoolManager.shared.markRejected(cfg.providerId, key, status, retryMs)
-                }
+                keySupplier = pool?.nextKey,
+                onKeyRejected = pool?.onKeyRejected,
             )
         ProviderConfig.Kind.OpenAiResponses ->
-            ResponsesModel(baseUrl, BearerToken.fixed(apiKey), cfg.model, cfg.capabilities, http, headers = setup.headers,
-                reasoningEffort = setup.reasoningEffort, serviceTier = setup.serviceTier)
+            ResponsesModel(baseUrl, BearerToken.fixed(apiKey), cfg.model, caps, http, headers = setup.headers,
+                reasoningEffort = setup.reasoningEffort, serviceTier = setup.serviceTier,
+                keySupplier = pool?.nextKey,
+                onKeyRejected = pool?.onKeyRejected)
         ProviderConfig.Kind.ChatGpt ->
-            ResponsesModel(baseUrl, tokensFor(cfg.providerId), cfg.model, cfg.capabilities, http, chatGptPlan = true, headers = setup.headers,
+            ResponsesModel(baseUrl, tokensFor(cfg.providerId), cfg.model, caps, http, chatGptPlan = true, headers = setup.headers,
                 reasoningEffort = setup.reasoningEffort, serviceTier = setup.serviceTier)
         ProviderConfig.Kind.Xai ->
-            ResponsesModel(baseUrl, accountTokensFor(cfg.providerId), cfg.model, cfg.capabilities, http, headers = setup.headers,
+            ResponsesModel(baseUrl, accountTokensFor(cfg.providerId), cfg.model, caps, http, headers = setup.headers,
                 reasoningEffort = setup.reasoningEffort, accountLogin = XAI_ACCOUNT)
     }
 }

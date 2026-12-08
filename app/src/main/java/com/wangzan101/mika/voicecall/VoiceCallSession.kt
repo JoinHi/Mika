@@ -166,7 +166,7 @@ class VoiceCallSession(
         markActivity(fromMika = false)
         onUserTranscript(clean, true)
         _turn.value = VoiceCallTurn.Thinking
-        requestGate.onUserTranscript(clean)
+        requestGate.onUserTranscript(clean, fromProvider = false)
         if (live?.sendUserText(clean) == true) return
         requestGate.acceptTyped(clean)
         onTypedText(clean)
@@ -434,6 +434,7 @@ class VoiceCallSession(
                     markActivity(fromMika = false)
                     onUserTranscript(event.text, event.isFinal)
                     if (event.isFinal && event.isCurrentTurn) _turn.value = VoiceCallTurn.Thinking
+                    if (event.isFinal) requestGate.onTranscriptionObserved()
                     // 先登记当轮 final+complete 转写,之后的 function_call 才有资格过闸
                     if (event.isFinal && event.isCompleteFinal && event.isCurrentTurn && !event.hasUnresolvedPriorTurn) {
                         requestGate.onUserTranscript(event.text)
@@ -450,6 +451,7 @@ class VoiceCallSession(
                 }
                 VolcRealtimeEvent.AssistantTextEnded -> flushAssistantText(final = true)
                 VolcRealtimeEvent.UserTranscriptionEmpty, VolcRealtimeEvent.UserTranscriptionFailed -> {
+                    requestGate.onTranscriptionObserved()
                     releaseHeld()
                     listen()
                 }
@@ -463,7 +465,7 @@ class VoiceCallSession(
     }
 
     /**
-     * 带原话(words)的前台工具先过安全闸,放行的原话核对过落在当轮转写里,换成整句交出去;
+     * 带原话(words)的前台工具先过安全闸,放行的原话核对过是在复述当轮转写,换成整句交出去;
      * 不带原话的照样交出去,由前台执行器拒掉(四个工具都要原话)。
      */
     private fun handleFunctionCall(realtime: CallRealtimeSession, event: VolcRealtimeEvent.FunctionCall) {

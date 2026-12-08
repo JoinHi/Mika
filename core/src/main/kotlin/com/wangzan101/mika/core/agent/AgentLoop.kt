@@ -271,6 +271,9 @@ class AgentLoop(
     internal var earlierGoals: List<String> = emptyList()
     /** 本次运行的结局;判过结局后路线计数要用([noteOutcome])。 */
     @Volatile internal var lastEnd: TaskState? = null
+    /** 本次运行动过手:调过查阅(记忆、知识、技能、历史、通知)以外的工具,或照路线回放过。纯问答为 false,收尾据此决定要不要判结局。 */
+    @Volatile var handsOn: Boolean = false
+        private set
     internal val review = AnswerReview(tools, verifier, ::emit, ::now)
     /** 本任务每一步存下的画面编号(步 → 编号),回答的来源按它附上画面。 */
     internal val media = mutableMapOf<Int, MutableList<Int>>()
@@ -316,6 +319,7 @@ class AgentLoop(
         var end: TaskState? = null
         replay?.reset()
         lastEnd = null
+        handsOn = false
         try {
             end = runLoop(task, priorTurns, inbox)
             lastEnd = end
@@ -540,7 +544,7 @@ class AgentLoop(
                 val reviewRoute = provenance.origin == RunOrigin.Ui && intentGate != null && routeMatcher?.candidates(task)?.isNotEmpty() == true
                 if (reviewRoute) intent = assessIntent()
                 if (!reviewRoute || intent == IntentGate.Intent.Read || intent == IntentGate.Intent.Act) {
-                    replay.run(task, history, executor, ctx, track)?.let { place = it; acted = true }
+                    replay.run(task, history, executor, ctx, track)?.let { place = it; acted = true; handsOn = true }
                 }
             }
         }
@@ -578,16 +582,21 @@ class AgentLoop(
                 tools.verb(proposed.name).let { it !in DISCUSSION_LOOKUP_VERBS && it !in MEMORY_WRITE_VERBS && it !in MINIAPP_DATA_VERBS }) {
                 if (!intentAssessed) intent = assessIntent()
                 if (intent == IntentGate.Intent.Discuss) {
-                    // 提议的调用尚未写进历史、也没有执行；重问一次，只给直接回答的机会。
-                    // 回答里也不能说成已经做了、正在做:用户以为记下了、发出了,其实什么都没发生
-                    val discussion = history + ctx.notice("conversation_intent", Feedback["conversation_intent"])
-                    // 直接回答单独计 latency；首次请求和意图判断仍算在 repliedAtMs 里。
-                    asked = now()
-                    val direct = try { caller.askRouted(discussion, emptyList(), step, onText = previewFor(step)) }
-                    catch (e: CancellationException) { throw e }
-                    catch (e: Exception) { return StopRules.modelFailed(e) }
-                    reply = direct.first
-                    used = direct.second
+                    // 提议的调用尚未写进历史、也没有执行。这一次回复里已经有话:去掉调用,就用这段话当直接回答,不再问一次模型
+                    val said = reply.parts.filter { it !is Part.ToolCall }
+                    if (said.any { it is Part.Text && it.text.isNotBlank() }) reply = reply.copy(parts = said, stopReason = StopReason.EndTurn)
+                    else {
+                        // 只有调用、一句话都没说:没有可用的文字,才重问一次,只给直接回答的机会。
+                        // 回答里也不能说成已经做了、正在做:用户以为记下了、发出了,其实什么都没发生
+                        val discussion = history + ctx.notice("conversation_intent", Feedback["conversation_intent"])
+                        // 直接回答单独计 latency；首次请求和意图判断仍算在 repliedAtMs 里。
+                        asked = now()
+                        val direct = try { caller.askRouted(discussion, emptyList(), step, onText = previewFor(step)) }
+                        catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { return StopRules.modelFailed(e) }
+                        reply = direct.first
+                        used = direct.second
+                    }
                 }
             }
             val rawText = reply.parts.filterIsInstance<Part.Text>().joinToString("") { it.text }.trim()
@@ -720,6 +729,7 @@ class AgentLoop(
             leakNudged = false
             progressOnlyTurns = 0
             acted = true
+            if (tools.verb(first.name) !in DISCUSSION_LOOKUP_VERBS) handsOn = true
             if (firstToolStep == null) firstToolStep = step
             // 回答之后又做了别的:那个回答算有了下文
             answered = null
@@ -937,8 +947,8 @@ class AgentLoop(
         // 核对过却没能核实(含标成未确认的):记成 unverified,和评测、对话记录同一个说法
         is TaskState.Succeeded -> RunEvent.TaskEnded(now(), if (end.doubtful) "unverified" else "succeeded", Redactor.text(end.answer))
         is TaskState.Failed -> RunEvent.TaskEnded(now(), "failed", Redactor.text(end.reason), end.kind.name.lowercase())
-        TaskState.Cancelled -> RunEvent.TaskEnded(now(), "cancelled", "已取消")
-        else -> RunEvent.TaskEnded(now(), "error", "任务异常中断")
+        TaskState.Cancelled -> RunEvent.TaskEnded(now(), "cancelled", FailureTexts.text(FailureCode.Cancelled))
+        else -> RunEvent.TaskEnded(now(), "error", FailureTexts.text(FailureCode.Aborted))
     }
 
     internal fun waitingEvent(s: TaskState): RunEvent.State = when (s) {

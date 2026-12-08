@@ -104,6 +104,7 @@ class PersonalAgentTest {
         assertEquals(1, store.state.value.tasks.size)
         assertEquals("task_amendment", store.state.value.tasks.single().detailSystemType)
         assertEquals("补充：只看开源项目", store.state.value.tasks.single().detail)
+        assertEquals("只看开源项目", store.state.value.tasks.single().detailArg)
     }
 
     @Test fun duplicateDelegationInOneTurnCannotLaunchWorkTwice() = runTest {

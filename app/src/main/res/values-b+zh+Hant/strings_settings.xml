@@ -300,7 +300,7 @@
         <item quantity="other">%1$d MB</item>
     </plurals>
     <string name="settings_workspace_size_limit">單一工作區上限</string>
-    <string name="settings_workspace_size_limit_sub">聊天附件與裝置檔案匯入可用的工作區空間;預設 4 GB。</string>
+    <string name="settings_workspace_size_limit_sub">每個工作區可用的空間,存進去的都算:沙盒裡產生的檔案、聊天附件、裝置檔案匯入、聊天管道傳來的圖片與電腦傳來的檔案;預設 4 GB。</string>
     <plurals name="settings_workspace_size_limit_gb_n">
         <item quantity="other">%1$d GB</item>
     </plurals>

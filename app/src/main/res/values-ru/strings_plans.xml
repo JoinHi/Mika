@@ -139,4 +139,6 @@
     <string name="plans_none_completed">Завершённых разовых заданий пока нет</string>
     <string name="plans_exit_after_title">Выходить из Mika после запланированных задач</string>
     <string name="plans_exit_after_sub">Когда запланированная задача завершена и других задач нет, Mika закрывается и останавливает фоновые службы, включая подключение к компьютеру и WeChat. Следующая запланированная задача выполнится вовремя; откройте Mika, чтобы всё вернуть.</string>
+    <string name="plans_screen_off_unsupported">Этот телефон не может работать на заблокированном экране (ниже Android 13). Шаги на телефоне подождут, пока вы его разблокируете</string>
+    <string name="plans_screen_off_unsupported_value">Не поддерживается</string>
 </resources>

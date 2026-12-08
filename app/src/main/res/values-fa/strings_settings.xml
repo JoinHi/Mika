@@ -319,7 +319,7 @@
         <item quantity="other">%1$d مگابایت</item>
     </plurals>
     <string name="settings_workspace_size_limit">محدودیت هر فضای کاری</string>
-    <string name="settings_workspace_size_limit_sub">فضای ذخیره‌سازی برای پیوست‌های گفتگو و درون‌ریزی فایل‌های دستگاه. پیش‌فرض 4 گیگابایت.</string>
+    <string name="settings_workspace_size_limit_sub">فضای هر محیط کار؛ هر چه در آن ذخیره شود حساب می‌شود: فایل‌های ساخته‌شده در جعبه شنی، پیوست‌های گفتگو، فایل‌های درون‌ریزی‌شده از دستگاه، تصاویر رسیده از برنامه‌های گفتگو و فایل‌های ارسال‌شده از رایانه. پیش‌فرض ۴ گیگابایت.</string>
     <plurals name="settings_workspace_size_limit_gb_n">
         <item quantity="one">%1$d گیگابایت</item>
         <item quantity="other">%1$d گیگابایت</item>

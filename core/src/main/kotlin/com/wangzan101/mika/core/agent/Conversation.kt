@@ -15,8 +15,9 @@ import com.wangzan101.mika.core.model.Role
  * [memoryNotes]/[usedMemory]/[skillNotes]:结果卡片下的记忆与技能提示,任务结束后补上;不进给模型的上文。
  * [result]:交出回答后判的结局([RunOutcome.wire]),后台补上;没判过为 null。
  */
+@kotlinx.serialization.Serializable
 data class Turn(
-    val userText: String, val outcome: String, val status: String, val note: String? = null, val runId: String? = null,
+    val userText: String, val outcome: String = "", val status: String, val note: String? = null, val runId: String? = null,
     val memoryNotes: List<com.wangzan101.mika.core.learn.memory.MemoryNote> = emptyList(),
     val usedMemory: List<String> = emptyList(),
     val skillNotes: List<com.wangzan101.mika.core.learn.skills.SkillNote> = emptyList(),

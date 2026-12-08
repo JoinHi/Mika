@@ -84,6 +84,7 @@ object ModelsCopy {
     val GROUP_STICKY_NOTE: String get() = tr(R.string.models_group_sticky_note)
     val GROUP_MEMBERS: String get() = tr(R.string.models_group_members)
     val GROUP_NO_MEMBERS: String get() = tr(R.string.models_group_no_members)
+    val GROUP_ALL_MEMBERS_ADDED: String get() = tr(R.string.models_group_all_members_added)
     val GROUP_UP: String get() = tr(R.string.models_group_up)
     val GROUP_DOWN: String get() = tr(R.string.models_group_down)
     val GROUP_REMOVE: String get() = tr(R.string.models_group_remove)

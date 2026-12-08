@@ -7,7 +7,7 @@ import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.R
 import com.wangzan101.mika.channel.ChannelConnectionState
 import com.wangzan101.mika.channel.ChannelNetworkWatch
-import com.wangzan101.mika.channel.ChannelRuntime
+import com.wangzan101.mika.channel.ChannelLinkRuntime
 import com.wangzan101.mika.channel.channelTaskGateway
 import com.wangzan101.mika.channel.startChannelService
 import com.wangzan101.mika.core.cap.slack.SlackApi
@@ -53,11 +53,10 @@ data class SlackPairingSession(
  * 任务进 TaskService;路由、收件规则、保活服务、网络切换都用 `channel/` 里各渠道共用的那一套。
  */
 class SlackRuntime(
-    private val context: Context,
+    context: Context,
     val store: SlackStore = SlackStore(context),
     client: OkHttpClient? = null,
-) : ChannelRuntime {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+) : ChannelLinkRuntime(context) {
     private val http = client ?: NetProxy.shared.client(
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
@@ -68,9 +67,6 @@ class SlackRuntime(
     private val socketHttp = http.newBuilder().readTimeout(0, TimeUnit.SECONDS).pingInterval(30, TimeUnit.SECONDS).build()
     private val api = SlackApi(http)
     private val socket = SlackSocket(socketHttp)
-    private val owners = MemoryOwnerIdentity()
-    private val app get() = context.applicationContext as MikaApp
-    private val taskGateway = channelTaskGateway(context, owners) { channel }
 
     override val channel = SlackChannel(
         api = api,
@@ -78,85 +74,57 @@ class SlackRuntime(
         images = androidSlackImages(context, api) { FeatureFlags.get(context).attachmentMaxBytes() },
         imageDownloadLimit = { FeatureFlags.get(context).attachmentMaxBytes() },
         imageFailureText = { tr(R.string.slack_image_download_failed) },
-        activeAsk = { threadId -> app.taskState.run(threadId)?.activeAsk },
-        reportImageFailure = ::reportImageFailure,
+        activeAsk = ::activeAsk,
+        reportImageFailure = ::reportNotice,
     )
 
-    private suspend fun reportImageFailure(peer: ChannelPeer, notice: Delivery.Notice) {
-        app.outbox.deliver(channel, peer, notice)
-    }
-
-    private var registration: AutoCloseable? = null
-    private var monitor: Job? = null
-    private val network = ChannelNetworkWatch(context) { restartMonitor() }
-    private val _state = MutableStateFlow<ChannelConnectionState>(
-        if (store.current() == null) ChannelConnectionState.NeedsBinding else ChannelConnectionState.Off,
-    )
-    val state: StateFlow<ChannelConnectionState> = _state.asStateFlow()
     val account: StateFlow<SlackAccount?> = store.account
     val unlockAllowed: StateFlow<Boolean> = store.unlockAllowed
 
     override val service = SlackService::class.java
     override val remoteUnlock = true
+    override val titleRes = R.string.slack_title
     override fun canUnlock(peer: ChannelPeer) = store.canUnlock(peer)
 
-    @Synchronized override fun sync(): Boolean {
-        if (FeatureFlags.get(context).quitRequested()) return false
-        val account = store.current()
-        if (account == null || !account.enabled) {
-            _state.value = ChannelConnectionState.NeedsBinding.takeIf { account == null } ?: ChannelConnectionState.Off
-            return false
-        }
-        if (registration == null) {
-            owners.bind(ChannelPeer(SlackChannel.ID, account.ownerUserId, account.dmChannelId))
-            registration = taskGateway.start(channel)
-        }
-        network.start()
-        if (monitor?.isActive != true) {
-            _state.value = ChannelConnectionState.Connecting
-            monitor = scope.launch { monitorLoop() }
-        }
-        return true
-    }
-
-    @Synchronized override fun stop() {
-        network.stop()
-        monitor?.cancel()
-        monitor = null
-        registration?.close()
-        registration = null
-        // token 失效时已改成「需要重新绑定」;服务随后销毁再调到这里,别把它盖回「已关闭」
-        _state.value = if (store.current() == null || _state.value == ChannelConnectionState.NeedsBinding)
-            ChannelConnectionState.NeedsBinding else ChannelConnectionState.Off
-    }
-
-    @Synchronized override fun ensureRunning() {
-        val account = store.current()
-        if (FeatureFlags.get(context).quitRequested() || account == null || !account.enabled) return
-        if (monitor?.isActive == true && registration != null) return
-        context.startChannelService(service) {
-            _state.value = ChannelConnectionState.Failed(it.message ?: it::class.simpleName.orEmpty())
-        }
-    }
-
-    override fun setEnabled(enabled: Boolean) {
-        store.setEnabled(enabled)
-        if (!enabled) {
-            stop()
-            context.stopService(Intent(context, service))
-        } else {
-            ensureRunning()
-        }
-    }
+    override val tag = TAG
+    override val sessionRestartMs = SESSION_RESTART_MS
+    override fun isBound() = store.current() != null
+    override fun isEnabled() = store.current()?.enabled == true
+    override fun saveEnabled(enabled: Boolean) = store.setEnabled(enabled)
+    override fun ownerPeer() = store.current()?.let { ChannelPeer(SlackChannel.ID, it.ownerUserId, it.dmChannelId) }
+    override fun clearBinding() = store.clear()
+    override fun isRevoked(e: Exception) = e is SlackAuthException
+    override fun failureMessage(e: Exception) =
+        if (e is SlackSocketDisabledException) SOCKET_DISABLED else super.failureMessage(e)
 
     fun setUnlockAllowed(allowed: Boolean) = store.setUnlockAllowed(allowed)
 
-    fun unbind() {
-        stop()
-        store.current()?.let { owners.unbind(ChannelPeer(SlackChannel.ID, it.ownerUserId, it.dmChannelId)) }
-        store.clear()
-        context.stopService(Intent(context, service))
-        _state.value = ChannelConnectionState.NeedsBinding
+    override suspend fun runSession(connected: () -> Unit) {
+        val account = store.current()?.takeIf { it.enabled } ?: return
+        coroutineScope {
+            val wakeInbox = Channel<Unit>(Channel.CONFLATED)
+            val inbox = launch {
+                var replayPending = true
+                for (signal in wakeInbox) {
+                    // 每次连上的第一轮先补收离线期间的消息;补不到不挡实时收件
+                    if (replayPending) try { channel.catchUp(account) } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) { Log.w(tag, "Slack catch-up failed", e) }
+                    channel.drainIncoming(account, replayPending)
+                    replayPending = false
+                }
+            }
+            try {
+                socket.runSession(api.openSocketConnection(account.appToken)) { event ->
+                    when (event) {
+                        is SlackSocket.Event.Connected -> connected()
+                        is SlackSocket.Event.Message -> channel.stageIncoming(event.message, account)
+                    }
+                    wakeInbox.trySend(Unit)
+                }
+            } finally {
+                inbox.cancel()
+            }
+        }
     }
 
     suspend fun verifyTokens(rawBotToken: String, rawAppToken: String): SlackBotIdentity = withContext(Dispatchers.IO) {
@@ -227,65 +195,6 @@ class SlackRuntime(
     suspend fun sendTestMessage(text: String) = withContext(Dispatchers.IO) {
         val account = checkNotNull(store.current()) { "Slack account not bound" }
         api.postMessage(account.botToken, account.dmChannelId, text)
-    }
-
-    @Synchronized private fun restartMonitor() {
-        if (store.current()?.enabled != true || monitor?.isActive != true) return
-        monitor?.cancel()
-        _state.value = ChannelConnectionState.Connecting
-        monitor = scope.launch { monitorLoop() }
-    }
-
-    private suspend fun monitorLoop() {
-        var backoffMs = 1_000L
-        while (currentCoroutineContext().isActive) {
-            val account = store.current()?.takeIf { it.enabled } ?: return
-            try {
-                coroutineScope {
-                    val wakeInbox = Channel<Unit>(Channel.CONFLATED)
-                    val inbox = launch {
-                        var replayPending = true
-                        for (signal in wakeInbox) {
-                            channel.drainIncoming(account, replayPending)
-                            replayPending = false
-                        }
-                    }
-                    try {
-                        socket.runSession(api.openSocketConnection(account.appToken)) { event ->
-                            when (event) {
-                                is SlackSocket.Event.Connected -> {
-                                    _state.value = ChannelConnectionState.Connected
-                                    backoffMs = 1_000L
-                                }
-                                is SlackSocket.Event.Message -> channel.stageIncoming(event.message, account)
-                            }
-                            wakeInbox.trySend(Unit)
-                        }
-                    } finally {
-                        inbox.cancel()
-                    }
-                }
-                // Slack 下发 disconnect(刷新连接)或正常关闭:马上重连
-                _state.value = ChannelConnectionState.Connecting
-                delay(SESSION_RESTART_MS)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: SlackAuthException) {
-                // token 被撤销、作废或应用被卸载:重试不会好。关掉接收、改成「需要重新绑定」、停掉保活服务
-                Log.w(TAG, "Slack token rejected: ${e.errorCode}")
-                store.setEnabled(false)
-                _state.value = ChannelConnectionState.NeedsBinding
-                context.stopService(Intent(context, service))
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "Slack Socket Mode failed", e)
-                _state.value = ChannelConnectionState.Failed(
-                    if (e is SlackSocketDisabledException) SOCKET_DISABLED else e.message ?: e::class.simpleName.orEmpty(),
-                )
-                delay(backoffMs)
-                backoffMs = min(backoffMs * 2, 60_000L)
-            }
-        }
     }
 
     companion object {

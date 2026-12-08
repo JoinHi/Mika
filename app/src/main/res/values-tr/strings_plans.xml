@@ -137,4 +137,6 @@
     <string name="plans_none_completed">Henüz tamamlanmış tek seferlik görev yok</string>
     <string name="plans_exit_after_title">Zamanlanmış görevler bitince Mika\'dan çık</string>
     <string name="plans_exit_after_sub">Zamanlanmış bir görev bittiğinde ve başka görev çalışmıyorsa Mika kapanır ve bilgisayar bağlantısı ile WeChat dahil arka plan hizmetlerini durdurur. Sonraki zamanlanmış görev yine zamanında çalışır; her şeyi geri getirmek için Mika\'yı açın.</string>
+    <string name="plans_screen_off_unsupported">Bu telefon kilitliyken çalışamaz (Android 13\'ten eski). Telefon adımları kilidi açmanızı bekler</string>
+    <string name="plans_screen_off_unsupported_value">Desteklenmiyor</string>
 </resources>

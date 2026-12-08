@@ -49,7 +49,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import com.wangzan101.mika.core.assembly.knownTools
 import kotlin.coroutines.CoroutineContext
 import com.wangzan101.mika.chat.ui.ChatReduce.active
 import com.wangzan101.mika.chat.ui.ChatReduce.reduce
@@ -126,7 +125,7 @@ class ChatViewModel(
     /** 读出选中文件(内容 URI 字符串)的名字、大小和是不是照片;读盘的活由调用方放到后台线程。 */
     internal val describeAttachments: suspend (uris: List<String>) -> List<PendingAttachment> = { uris -> uris.map { PendingAttachment(it, it.substringAfterLast('/'), 0L) } },
     /** 步骤行里工具的说法。 */
-    internal val toolLabels: ToolLabels = ToolLabels(knownTools()),
+    internal val toolLabels: ToolLabels = ToolLabels(),
     /** 显示中的任务实际做过的事(运行事件里的活动)。 */
     internal val activities: StateFlow<List<RunEvent.Activity>> = MutableStateFlow(emptyList()),
     /** 显示中的任务收到的插话和去向。 */

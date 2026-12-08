@@ -44,6 +44,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -286,8 +287,10 @@ fun DirectionalIcon(icon: ImageVector, contentDescription: String?, modifier: Mo
 // ---------- 顶栏 ----------
 
 /**
- * 顶栏上的圆形图标按钮,40dp。[glass] 为真时是浮在内容上的白色玻璃圆。
+ * 圆形图标按钮,40dp,顶栏和列表行末尾的操作都用它。[glass] 为真时是浮在内容上的白色玻璃圆。
  * [badge] 为真时右上角一个强调色小圆点(有别的事在进行);[enabled] 为假时变淡、不可点。
+ * 行内小操作(编辑、删除、上移)把 [iconSize] 设成 [MikaSize.TileIcon] 或 [MikaSize.SmallIcon];
+ * [tint] 默认正文色,危险操作传 `c.bad`、次要操作传 `c.ink3`。
  */
 @Composable
 fun BarIconButton(
@@ -297,16 +300,19 @@ fun BarIconButton(
     glass: Boolean = false,
     enabled: Boolean = true,
     badge: Boolean = false,
+    modifier: Modifier = Modifier,
+    tint: Color = Color.Unspecified,
+    iconSize: Dp = MikaSize.Icon,
 ) {
     val c = MikaTheme.colors
     Box(
-        Modifier.size(MikaSize.IconButton)
+        modifier.size(MikaSize.IconButton)
             .then(if (glass) Modifier.floatShadow(c, CircleShape).background(c.surface, CircleShape) else Modifier)
             .clip(CircleShape)
             .clickable(enabled = enabled, onClickLabel = label, role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        DirectionalIcon(icon, label, Modifier.size(MikaSize.Icon).alpha(if (enabled) 1f else 0.35f), tint = c.ink)
+        DirectionalIcon(icon, label, Modifier.size(iconSize).alpha(if (enabled) 1f else 0.35f), tint = tint.takeOrElse { c.ink })
         if (badge) {
             Box(
                 Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 7.dp).size(8.dp)

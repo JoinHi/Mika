@@ -60,6 +60,8 @@ data class TriggerDefinition(
     val miniappId: String? = null,
     /** 同上:那条数据来源的 id。 */
     val miniappFeed: String? = null,
+    /** 在消息渠道里建的计划:建它的渠道和主人;每次到点的结果、提醒发回这里。手机上建的为 null。 */
+    val channelPeer: com.wangzan101.mika.core.run.ChannelPeer? = null,
 ) {
     init {
         require(id.isNotBlank() && threadId.isNotBlank() && goal.isNotBlank())

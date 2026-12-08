@@ -20,7 +20,7 @@ class AndroidPhoneCallPort(private val runtime: CallRuntime) : PhoneCallPort {
         put("audio_verified", config.audioVerified)
         put("helper_connected", state.shellConnected)
         put("notifications_available", state.notificationsAvailable)
-        state.audioDetail?.let { put("audio_detail", it) }
+        state.audioDetail?.let { put("audio_detail", it.model) }
         if (!config.audioVerified) put("audio_conflict_hint", CallAudioConflicts.hint(runtime.app))
         put("credentials_configured", config.credentialsConfigured)
         put("voice_profile_id", config.activeVoiceProfileId)
@@ -38,7 +38,7 @@ class AndroidPhoneCallPort(private val runtime: CallRuntime) : PhoneCallPort {
         state.direction?.let { put("direction", it.name.lowercase()) }
         state.callId?.let { put("call_id", it) }
         state.number?.let { put("number", it) }
-        state.detail?.let { put("detail", it) }
+        state.detail?.let { put("detail", it.model) }
         putJsonArray("sims") {
             state.simOptions.forEach { sim -> add(buildJsonObject {
                 put("id", sim.id); put("label", sim.label); put("default", sim.isDefault)

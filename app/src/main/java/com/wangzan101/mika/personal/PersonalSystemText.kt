@@ -38,8 +38,11 @@ fun personalStopErrorText(context: Context, error: Throwable): String =
         error.message ?: context.getString(R.string.personal_system_stop_failed))
 
 fun PersonalMessage.displayText(context: Context): String = personalSystemText(context, systemType, text)
-fun PersonalTask.displayDetail(context: Context): String =
-    if (detailSystemType == "task_amendment" && detail.startsWith("补充：")) {
+fun PersonalTask.displayDetail(context: Context): String = when {
+    detailSystemType == "task_amendment" && detailArg != null -> context.getString(R.string.personal_system_task_amendment, detailArg)
+    // 旧记录没有 detailArg,只能从存下的中文里取出补充的原话
+    detailSystemType == "task_amendment" && detail.startsWith("补充：") ->
         context.getString(R.string.personal_system_task_amendment, detail.removePrefix("补充："))
-    } else personalSystemText(context, detailSystemType, detail)
+    else -> personalSystemText(context, detailSystemType, detail)
+}
 fun PersonalTask.displayResult(context: Context): String? = result?.let { personalSystemText(context, resultSystemType, it) }

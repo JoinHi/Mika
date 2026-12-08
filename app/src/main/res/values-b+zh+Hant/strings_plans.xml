@@ -136,4 +136,6 @@
     <string name="plans_none_completed">目前沒有已完成的單次任務</string>
     <string name="plans_exit_after_title">排程任務跑完後退出 Mika</string>
     <string name="plans_exit_after_sub">排程任務跑完、沒有別的任務在跑時，Mika 自動退出並停止背景服務（包括電腦連線和微信）。下一個排程任務照常準時執行；打開 Mika 就全部恢復。</string>
+    <string name="plans_screen_off_unsupported">這台手機鎖定時無法自動執行（Android 13 以下）。手機步驟會等你解鎖後再做</string>
+    <string name="plans_screen_off_unsupported_value">不支援</string>
 </resources>

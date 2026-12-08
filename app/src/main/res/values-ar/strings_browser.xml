@@ -32,6 +32,7 @@
     <string name="browser_downloads">التنزيلات</string>
     <string name="browser_download_started">جارٍ تنزيل %1$s</string>
     <string name="browser_download_failed_start">تعذّر تنزيل هذا الملف</string>
+    <string name="browser_download_too_large">هذا الملف كبير جدًا بحيث يتعذّر تنزيله</string>
     <string name="browser_download_empty">لا توجد تنزيلات بعد</string>
     <string name="browser_download_running">جارٍ التنزيل…</string>
     <string name="browser_download_done">تم التنزيل</string>

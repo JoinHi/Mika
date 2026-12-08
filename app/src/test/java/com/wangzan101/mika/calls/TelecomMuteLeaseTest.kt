@@ -93,13 +93,13 @@ class TelecomMuteLeaseTest {
 
     @Test fun shellReasonIsSpecificButNeverLeaksRawContent() {
         assertEquals("设备麦克风静音已解除，AI 已交还通话",
-            shellAudioStopDiagnostic("Handset microphone was unmuted."))
+            shellAudioStopDiagnostic("Handset microphone was unmuted.")?.model)
         assertEquals("安卓停止向 AI 提供通话声音，已交还系统",
-            shellAudioStopDiagnostic("Android silenced the cellular audio capture."))
+            shellAudioStopDiagnostic("Android silenced the cellular audio capture.")?.model)
         assertEquals("设备上行未路由至运营商通话，电话由系统处理",
-            shellAudioStopDiagnostic("Uplink did not route to the telephony device (private diagnostic)."))
-        assertNull(shellAudioStopDiagnostic("unknown private diagnostic"))
-        assertNull(shellAudioStopDiagnostic("Call PCM pipe closed.")) // May be caused by normal app-side release.
+            shellAudioStopDiagnostic("Uplink did not route to the telephony device (private diagnostic).")?.model)
+        assertNull(shellAudioStopDiagnostic("unknown private diagnostic")?.model)
+        assertNull(shellAudioStopDiagnostic("Call PCM pipe closed.")?.model) // May be caused by normal app-side release.
     }
 
     /** 停止原因附带的路由只由数值字段拼成:后端、收发设备类型码、系统采集格式。 */

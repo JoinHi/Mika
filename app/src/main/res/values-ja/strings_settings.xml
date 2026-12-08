@@ -300,7 +300,7 @@
         <item quantity="other">%1$d MB</item>
     </plurals>
     <string name="settings_workspace_size_limit">ワークスペース1つあたりの上限</string>
-    <string name="settings_workspace_size_limit_sub">チャット添付とデバイスのファイル取り込みに使えるワークスペース容量。デフォルトは 4 GB。</string>
+    <string name="settings_workspace_size_limit_sub">各ワークスペースで使える容量。保存されるものすべてが対象です:サンドボックスで作ったファイル、チャット添付、デバイスのファイル取り込み、チャットアプリから届いた画像、パソコンから送られたファイル。デフォルトは 4 GB。</string>
     <plurals name="settings_workspace_size_limit_gb_n">
         <item quantity="other">%1$d GB</item>
     </plurals>

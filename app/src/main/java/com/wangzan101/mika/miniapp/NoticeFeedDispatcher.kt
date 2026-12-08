@@ -32,6 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.security.MessageDigest
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executor
 import java.util.concurrent.FutureTask
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -64,6 +65,8 @@ class NoticeFeedDispatcher(
     private val extractTimeoutMs: Long = EXTRACT_TIMEOUT_MS,
     /** 要人看见的（正则被停用）；默认同 [log]。 */
     private val warn: (String) -> Unit = log,
+    /** 跑正则的线程池；测试换成能等它跑完的。 */
+    private val matchers: Executor = MATCHERS,
 ) {
     private class Pending(val pkg: String, val key: String, val text: () -> String?)
 
@@ -163,7 +166,7 @@ class NoticeFeedDispatcher(
             started.countDown()
             Feeds.matchNotice(listOf(pair), pkg, text, manifest).firstOrNull()
         }
-        MATCHERS.execute(task)
+        matchers.execute(task)
         return try {
             // 线程起来之前的排队不算进时限
             started.await(START_WAIT_MS, TimeUnit.MILLISECONDS)

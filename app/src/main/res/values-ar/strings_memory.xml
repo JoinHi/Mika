@@ -37,7 +37,7 @@
     <string name="pin">تثبيت</string>
     <string name="memory_clear_q">مسح كل شيء؟</string>
     <string name="memory_clear_sure">هل تريد المسح بالتأكيد؟</string>
-    <string name="memory_clear_body">سيتم حذف كل الذاكرة والمهارات المتعلّمة والمسودات.</string>
+    <string name="memory_clear_body">سيتم حذف كل الذاكرة ومحتوى «عنّك» والمهام السابقة والمهارات المتعلّمة ومعرفة التطبيقات والمسودات.</string>
     <string name="memory_clear_final">لا يمكن التراجع عن هذا الإجراء.</string>
     <string name="memory_pinned_prefix">"مثبّت · "</string>
     <string name="memory_was">كان: %1$s</string>
@@ -45,6 +45,7 @@
     <string name="memory_keywords">الكلمات المفتاحية (مفصولة بمسافات)</string>
     <string name="memory_sensitive">لا أتذكر هذا النوع من المعلومات</string>
     <string name="memory_too_long">يجب أن يتراوح طول الذاكرة بين 1 و200 حرف</string>
+    <string name="memory_length">%1$d / %2$d حرف</string>
     <string name="memory_full">الذاكرة ممتلئة؛ احذف بعض العناصر أولًا</string>
     <string name="memory_unavailable">تعذّرت قراءة الذاكرة الآن؛ حاول مجددًا لاحقًا</string>
     <string name="memory_not_changed">تعذّر تغييرها</string>

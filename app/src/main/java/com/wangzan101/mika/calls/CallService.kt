@@ -16,6 +16,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** Telecom keeps its bound InCallService alive; we need a cancellable notification, not an idle FGS. */
+internal fun callCompletedTitle(context: Context, number: String?, direction: CallDirection): String {
+    val caller = number?.takeIf { it.isNotBlank() } ?: context.getString(R.string.calls_completed_notification_text)
+    val titleRes = if (direction == CallDirection.OUTGOING) R.string.calls_completed_notification_title_outgoing
+        else R.string.calls_completed_notification_title
+    return "${context.getString(titleRes)} · $caller"
+}
+
+/** 通话总结的短文:通知和推到机主渠道用同一份。 */
+internal fun callSummaryText(context: Context, value: CallSummary): String? = buildList {
+    value.purpose?.takeIf(String::isNotBlank)?.let { add("${context.getString(R.string.calls_summary_purpose)}: $it") }
+    value.highlights.take(3).forEach { add("• $it") }
+    value.actions.filter { it.status == CallFollowUp.Status.PENDING }.take(2)
+        .forEach { add("• ${it.text}") }
+}.joinToString("\n").take(700).ifBlank { null }
+
 internal class CallNotifications(private val context: Context) {
     private val manager get() = context.getSystemService(NotificationManager::class.java)
 
@@ -111,18 +126,8 @@ internal class CallNotifications(private val context: Context) {
             .putExtra(MainActivity.EXTRA_CALL_HISTORY_ID, callId)
         val pending = PendingIntent.getActivity(context, callId.hashCode(), openDetail,
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        val caller = number?.takeIf { it.isNotBlank() } ?: context.getString(R.string.calls_completed_notification_text)
-        val titleRes = if (direction == CallDirection.OUTGOING) R.string.calls_completed_notification_title_outgoing
-            else R.string.calls_completed_notification_title
-        val title = "${context.getString(titleRes)} · $caller"
-        val summaryText = summary?.let { value ->
-            buildList {
-                value.purpose?.takeIf(String::isNotBlank)?.let { add("${context.getString(R.string.calls_summary_purpose)}: $it") }
-                value.highlights.take(3).forEach { add("• $it") }
-                value.actions.filter { it.status == CallFollowUp.Status.PENDING }.take(2)
-                    .forEach { add("• ${it.text}") }
-            }.joinToString("\n").take(700).ifBlank { null }
-        }
+        val title = callCompletedTitle(context, number, direction)
+        val summaryText = summary?.let { callSummaryText(context, it) }
         val body = summaryText ?: when {
             summaryPending -> context.getString(R.string.calls_summary_generating)
             summaryFailed -> context.getString(R.string.calls_summary_failed)

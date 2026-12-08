@@ -65,4 +65,5 @@
     <string name="capsule_voice_not_ready">Voice input isn’t ready · tap</string>
     <string name="capsule_voice_service_need_mic">Speech recognition can’t record yet · tap</string>
     <string name="capsule_voice_open">Open Mika</string>
+    <string name="voice_tts_shut_down">%1$s has been shut down by the provider. Read-aloud now uses the system voice; pick another model below if you prefer.</string>
 </resources>

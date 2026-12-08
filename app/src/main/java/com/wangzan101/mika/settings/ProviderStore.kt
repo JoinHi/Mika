@@ -138,6 +138,8 @@ class ProviderStore(
             val apiKey: String,
             val model: String,
             val sessionHeader: String?,
+            /** 这把密钥出自哪家服务商:搜索接地按它的密钥池轮换。 */
+            val providerId: String,
         ) : GroundingTarget
 
         class Unsupported(override val providerName: String) : GroundingTarget

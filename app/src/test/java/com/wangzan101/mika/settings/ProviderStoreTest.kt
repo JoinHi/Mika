@@ -898,10 +898,10 @@ class ProviderStoreTest {
         val p = connected(s)
         s.use(ModelRole.Main, p.id, "m1", none.copy(contextTokens = 1_000_000))
         val id = s.configFor(ModelRole.Main)!!.id
-        for (value in listOf(500_000, 980_000, 950_000)) {
+        for (value in listOf(500_000, 968_000, 950_000)) {
             assertTrue(s.setModelContext(id, ModelContextSettings(triggerTokens = value)))
         }
-        for (value in listOf(0, 499_999, 980_001)) {
+        for (value in listOf(0, 499_999, 968_001)) {
             assertFalse(s.setModelContext(id, ModelContextSettings(triggerTokens = value)))
         }
         assertFalse(s.setModelContext(id, ModelContextSettings(windowTokens = -1)))
@@ -2016,10 +2016,6 @@ class ProviderStoreTest {
         assertNull(s.geminiDeveloperApiKey())
 
         s.connect(
-            "Gemini Invalid", ProviderConfig.Kind.Gemini, "https://generativelanguage.googleapis.com",
-            "bad\nkey", listOf(ListedModel("gemini-2.5-flash")),
-        )
-        s.connect(
             "Gemini Whitespace", ProviderConfig.Kind.Gemini, "https://generativelanguage.googleapis.com",
             "AIza bad key", listOf(ListedModel("gemini-2.5-flash")),
         )
@@ -2048,6 +2044,25 @@ class ProviderStoreTest {
         s.removeProvider(gemFirst.id)
         s.removeProvider(gemMain.id)
         assertNull(s.geminiDeveloperApiKey())
+    }
+
+    /** 设置页存的是「第一把, 第二把」这种逗号加空格的写法,粘贴进来的也可能是换行:借出来的都只是一把。 */
+    @Test fun geminiDeveloperApiKeyTakesOneKeyFromAMultiKeyProvider() {
+        val s = store()
+        val gem = s.connect(
+            "Gemini", ProviderConfig.Kind.Gemini, "https://generativelanguage.googleapis.com",
+            "AIza-1, AIza-2, AIza-3", listOf(ListedModel("gemini-2.5-flash")),
+        )
+        assertTrue(s.use(ModelRole.Main, gem.id, "gemini-2.5-flash", none))
+        assertEquals("AIza-1", s.geminiDeveloperApiKey())
+        assertEquals(listOf("AIza-1", "AIza-2", "AIza-3"), s.providerKeys(gem.id))
+
+        val multiline = s.connect(
+            "Gemini Multiline", ProviderConfig.Kind.Gemini, "https://generativelanguage.googleapis.com",
+            "AIza-a\nAIza-b", listOf(ListedModel("gemini-2.5-pro")),
+        )
+        assertTrue(s.use(ModelRole.Main, multiline.id, "gemini-2.5-pro", none))
+        assertEquals("AIza-a", s.geminiDeveloperApiKey())
     }
 
     @Test fun googleGroundingAvailabilityFollowsMainModelProviderKind() {

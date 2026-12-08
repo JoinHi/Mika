@@ -5,6 +5,8 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.takeWhile
+import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.json.*
 import okhttp3.*
 import okhttp3.mockwebserver.MockResponse
@@ -164,6 +166,61 @@ class OpenAiCallProtocolTest {
                 session.close()
                 session.awaitClosed()
                 collector.join()
+            }
+        } finally {
+            server.shutdown()
+            http.dispatcher.executorService.shutdown()
+            http.connectionPool.evictAll()
+        }
+    }
+
+    // OpenAI 方言:speech_started(不带 item_id)和带 item_id 的转写开始是同一轮的两个开始标记,
+    // 不能把它当成「被顶掉的匿名轮」——否则之后每一轮都登记不了转写,工具永远被拒(#1192)
+    @Test fun anonymousSpeechStartNamedByTheTranscriptionStartNeverBlocksLaterTurns() = runBlocking {
+        val frames = (1..3).flatMap {
+            listOf(
+                """{"type":"input_audio_buffer.speech_started"}""",
+                """{"type":"conversation.item.input_audio_transcription.started","item_id":"u$it"}""",
+                """{"type":"conversation.item.input_audio_transcription.completed","item_id":"u$it","transcript":"turn $it"}""",
+            )
+        }
+        val finals = observeOpenAi(frames).filterIsInstance<VolcRealtimeEvent.UserTranscript>()
+        assertEquals(listOf("turn 1", "turn 2", "turn 3"), finals.map { it.text })
+        assertTrue(finals.all { it.isCompleteFinal && it.isCurrentTurn && !it.hasUnresolvedPriorTurn })
+    }
+
+    private suspend fun observeOpenAi(frames: List<String>): List<VolcRealtimeEvent> {
+        val server = MockWebServer()
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                webSocket.send("""{"type":"session.created"}""")
+            }
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (Json.parseToJsonElement(text).jsonObject["type"]?.jsonPrimitive?.content != "session.update") return
+                webSocket.send("""{"type":"session.updated"}""")
+                frames.forEach { webSocket.send(it) }
+                webSocket.send("""{"type":"input_audio_buffer.committed"}""")
+            }
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                webSocket.close(code, null)
+            }
+        }))
+        server.start()
+        val http = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            chain.proceed(request.newBuilder().url(server.url(request.url.encodedPath + "?" + request.url.encodedQuery)).build())
+        }.build()
+        try {
+            return withTimeout(6000) {
+                val session = VolcRealtimeClient(http, OpenAiCallProtocol.ENDPOINT).connect(
+                    VolcRealtimeCredentials(apiKey = "test-only"),
+                    VolcRealtimeConfig("hello", "marin", "gpt-realtime", true, protocol = CallVoiceProtocol.OPENAI_REALTIME))
+                try {
+                    session.events.takeWhile { it != VolcRealtimeEvent.InputAudioCommitted }.toList()
+                } finally {
+                    session.close()
+                    session.awaitClosed()
+                }
             }
         } finally {
             server.shutdown()

@@ -12,6 +12,8 @@ import com.wangzan101.mika.core.run.ChannelPeer
  */
 interface ChannelRuntime {
     val channel: Channel
+    /** 渠道名(字符串资源),给提示文案用。 */
+    val titleRes: Int
     /** 保活长连接的前台服务;完全退出时按它停掉。 */
     val service: Class<out Service>
     /** 这个渠道是否支持远程任务自动亮屏解锁(还要再按 [canUnlock] 核对当前授权)。 */
@@ -26,6 +28,8 @@ interface ChannelRuntime {
     fun setEnabled(enabled: Boolean)
     /** 停下监听、拆掉网关登记;不改用户的绑定与开关。 */
     fun stop()
+    /** 主动发给主人(推送结果、提醒、通话总结)的目标;没绑定、没打开或还没法发时为 null。 */
+    fun ownerDeliveryPeer(): ChannelPeer? = null
 }
 
 /** 登记表里的一项。运行时按需创建:只查 id 不会把别的渠道的运行时也建起来。 */
@@ -43,6 +47,9 @@ class RemoteChannels(val all: List<RemoteChannel>) {
     fun channelFor(id: String): Channel? = find(id)?.runtime?.channel
 
     fun runtimeFor(id: String): ChannelRuntime? = find(id)?.runtime
+
+    /** 渠道名的字符串资源;不认识的渠道返回 null。 */
+    fun titleRes(id: String): Int? = find(id)?.runtime?.titleRes
 
     /**
      * 这个渠道能远程解锁时,返回按它复核某个 peer 授权的判定;不支持解锁或不认识的渠道返回 null,

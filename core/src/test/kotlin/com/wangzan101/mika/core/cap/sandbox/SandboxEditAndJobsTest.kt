@@ -165,7 +165,9 @@ class SandboxEditAndJobsTest {
         val o2 = t.jobOutput(args(JobOutput.def) { put("jobId", id); put("offset", o1.s("nextOffset").toInt()); put("waitSec", 5) }).content
         assertEquals("bye", o2.s("output"))
         var status = t.jobStatus(args(JobStatus.def) { put("jobId", id) }).content
-        for (i in 0 until 50) { if (status.s("status") != "running") break; Thread.sleep(20); status = t.jobStatus(args(JobStatus.def) { put("jobId", id) }).content }
+        // 读线程见到 EOF 才记成退出;等的是这件事发生,不给它定 1 秒的墙钟预算(忙的机器上会超)
+        val deadline = System.nanoTime() + 10_000_000_000L
+        while (status.s("status") == "running" && System.nanoTime() < deadline) { Thread.sleep(20); status = t.jobStatus(args(JobStatus.def) { put("jobId", id) }).content }
         assertEquals("exited", status.s("status"))
         assertEquals("3", status.s("exitCode"))
 

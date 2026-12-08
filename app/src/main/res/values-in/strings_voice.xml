@@ -63,4 +63,5 @@
     <string name="capsule_voice_not_ready">Input suara belum siap · ketuk</string>
     <string name="capsule_voice_service_need_mic">Pengenalan ucapan belum bisa merekam · ketuk</string>
     <string name="capsule_voice_open">Buka Mika</string>
+    <string name="voice_tts_shut_down">%1$s telah dihentikan oleh penyedia. Bacakan kini memakai suara sistem; pilih model lain di bawah jika mau.</string>
 </resources>

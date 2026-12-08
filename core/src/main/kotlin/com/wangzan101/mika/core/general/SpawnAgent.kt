@@ -49,6 +49,8 @@ internal object SpawnAgent : AgentTool {
     override val verb = Verb.SpawnAgent
     override val risk = Risk.Write
     override val offScreen = true
+    /** 子任务自己跑完整的任务循环,步数有上限,每一步动作各有时限。 */
+    override val boundedInside = true
     override val def = ToolDef("spawn_agent", Prompts.tool("spawn_agent",
         "steps" to DEFAULT_STEPS, "maxSteps" to MAX_STEPS, "chars" to DEFAULT_RESULT_CHARS, "maxChars" to MAX_RESULT_CHARS), mapOf(
         "goal" to str("One bounded research question, for a single child agent. Use tasks instead to run several at once."),

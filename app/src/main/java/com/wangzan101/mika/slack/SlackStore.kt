@@ -38,6 +38,8 @@ private data class SlackState(
     val pending: List<PendingChannelMessage> = emptyList(),
     val acknowledgedMessages: List<String> = emptyList(),
     val incoming: List<SlackIncoming> = emptyList(),
+    /** 收下过的主人消息的 ts:Socket 事件和离线补收(没有事件编号)按它去重,最大的一个是补收的起点。 */
+    val seenTs: List<String> = emptyList(),
 )
 
 @Serializable
@@ -123,9 +125,16 @@ class SlackStore internal constructor(
     /** 接到事件时先写快照。Socket 确认后重启也能从这里继续下载和投递。 */
     @Synchronized internal fun stage(incoming: SlackIncoming, peer: ChannelPeer, account: SlackAccount): Boolean {
         if (current() != account || !accepts(peer) || hasMessage(incoming.message.eventId)) return false
-        writeState(state.copy(incoming = state.incoming + incoming))
+        val ts = incoming.message.ts
+        if (ts.isNotBlank() && ts in state.seenTs) return false
+        val seen = if (ts.isBlank()) state.seenTs else (state.seenTs + ts).takeLast(MAX_ACKNOWLEDGED_MESSAGES)
+        writeState(state.copy(incoming = state.incoming + incoming, seenTs = seen))
         return true
     }
+
+    /** 离线补收从这条之后开始;还没收过消息(刚配对)时为空,不补。 */
+    @Synchronized internal fun catchUpCursor(): String? =
+        state.seenTs.reduceOrNull { a, b -> if (com.wangzan101.mika.core.cap.slack.slackTsAfter(b, a)) b else a }
 
     @Synchronized internal fun incoming(): List<SlackIncoming> = state.incoming
 

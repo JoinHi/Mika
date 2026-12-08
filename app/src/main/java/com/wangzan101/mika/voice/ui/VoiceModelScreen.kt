@@ -316,6 +316,15 @@ private fun MigratedVoiceModelContent(
             )
         }
 
+        // 服务商到期停用的朗读模型已从目录去掉、朗读退回系统语音:提示一次,点掉清空
+        if (catalog.shutDownNotice.isNotEmpty()) {
+            FooterNote(
+                tr(R.string.voice_tts_shut_down, catalog.shutDownNotice.joinToString(", ")),
+                Modifier.padding(top = 8.dp).testTag("voice-tts-shut-down"),
+            )
+            TextButton(onClick = { voiceModels.catalog.clearShutDownNotice() }) { Text(tr(R.string.ok_got_it)) }
+        }
+
         val choices = voiceOptions(VoiceCapability.TTS, catalog, providers)
         if (choices.isEmpty()) {
             FooterNote(tr(R.string.voice_no_tts_models))

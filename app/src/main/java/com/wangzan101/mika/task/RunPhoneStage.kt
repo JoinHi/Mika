@@ -322,12 +322,15 @@ internal suspend fun TaskRun.assembleGate(ph: RunPhone): TaskGate {
         recoverUnlockFailure = { unlockAuthorized != null },
         onRecoveryFailure = { status -> service.notifyUnlockRecoveryNeeded(conversationId, status) },
         unlockFailureMessage = {
-            tr(when {
-                provenance.origin == RunOrigin.Channel -> R.string.wechat_unlock_failed
+            // 渠道任务按发起它的渠道指路(每个渠道设置里都有自己的解锁授权)
+            val channelTitle = channelPeer?.takeIf { provenance.origin == RunOrigin.Channel }
+                ?.let { app.channels.titleRes(it.channelId) }
+            when {
+                channelTitle != null -> tr(R.string.channel_unlock_failed, tr(channelTitle))
                 // 界面任务只有本机分流;定时任务按这次实际走的分流给指引
-                provenance.origin == RunOrigin.Ui || unlockWasLocal -> R.string.device_local_unlock_failed
-                else -> R.string.trigger_unlock_failed
-            })
+                provenance.origin == RunOrigin.Ui || unlockWasLocal -> tr(R.string.device_local_unlock_failed)
+                else -> tr(R.string.trigger_unlock_failed)
+            }
         },
     ) {
         moveBackTarget(ph)

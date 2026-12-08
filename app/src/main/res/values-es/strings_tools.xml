@@ -87,7 +87,7 @@
     <string name="tool_mika_login_site">Iniciar sesión en un sitio</string>
     <string name="tool_mika_confirm_login">Confirmar inicio de sesión</string>
     <string name="tool_mika_favorites">Sitios frecuentes</string>
-    <string name="tool_wechat_owner">Enviar a mi WeChat</string>
+    <string name="tool_channel_owner">Enviar a mi chat</string>
     <string name="tool_phone_data_read">Leer datos del teléfono</string>
     <string name="tool_phone_data_write">Cambiar datos del teléfono</string>
     <string name="tool_sms_send">Enviar SMS</string>

@@ -299,7 +299,7 @@
         <item quantity="other">%1$d MB</item>
     </plurals>
     <string name="settings_workspace_size_limit">Giới hạn lưu trữ mỗi không gian làm việc</string>
-    <string name="settings_workspace_size_limit_sub">Dung lượng lưu trữ cho tệp đính kèm trò chuyện và nhập tệp từ thiết bị. Mặc định là 4 GB.</string>
+    <string name="settings_workspace_size_limit_sub">Dung lượng cho mỗi không gian làm việc, tính mọi thứ được lưu vào đó: tệp tạo trong hộp cát, tệp đính kèm trò chuyện, tệp nhập từ thiết bị, ảnh từ ứng dụng trò chuyện và tệp gửi từ máy tính. Mặc định là 4 GB.</string>
     <plurals name="settings_workspace_size_limit_gb_n">
         <item quantity="other">%1$d GB</item>
     </plurals>

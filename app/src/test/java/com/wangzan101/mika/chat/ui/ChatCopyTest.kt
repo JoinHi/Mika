@@ -4,7 +4,7 @@ import org.junit.Rule
 import com.wangzan101.mika.i18n.ChineseTexts
 import com.wangzan101.mika.chat.BranchOrigin
 import com.wangzan101.mika.chat.ConversationSummary
-import com.wangzan101.mika.core.model.usage.DeepSeekCost
+import com.wangzan101.mika.core.model.usage.TaskCost
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -34,9 +34,9 @@ class ChatCopyTest {
     }
 
     @Test fun taskCostShowsTwoDecimalPlaces() {
-        assertEquals("约 ¥1.20", ChatTokensCopy.cost(DeepSeekCost("1.2", "1.2")))
-        assertEquals("约 ¥0.00", ChatTokensCopy.cost(DeepSeekCost("0.001", "0.004")))
-        assertEquals("约 ¥0.01–¥0.02", ChatTokensCopy.cost(DeepSeekCost("0.005", "0.015")))
+        assertEquals("约 ¥1.20", ChatTokensCopy.cost(TaskCost("1.2", "1.2")))
+        assertEquals("约 ¥0.00", ChatTokensCopy.cost(TaskCost("0.001", "0.004")))
+        assertEquals("约 ¥0.01–¥0.02", ChatTokensCopy.cost(TaskCost("0.005", "0.015")))
     }
 
     /** 分支标题:源标题后面加后缀,总长不超过 24 字;截的是源标题,后缀留着,emoji 不截半个。 */

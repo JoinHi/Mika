@@ -14,4 +14,14 @@ class FileChildRunStoreTest {
         assertEquals(ChildPhase.Unknown, restored.get("child")?.phase)
         assertEquals(ChildPhase.Unknown, FileChildRunStore(file).get("child")?.phase)
     }
+
+    @Test fun endedChildrenAreTrimmedToTheMostRecentWhileRunningOnesStay() {
+        val file = Files.createTempDirectory("child-trim").resolve("children.json").toFile()
+        val store = FileChildRunStore(file, maxEnded = 2)
+        store.save(ChildRecord("running", "parent", ChildPhase.Running, atMs = 1))
+        listOf(ChildPhase.Completed, ChildPhase.Failed, ChildPhase.Interrupted, ChildPhase.Completed)
+            .forEachIndexed { i, phase -> store.save(ChildRecord("ended$i", "parent", phase, atMs = 2L + i)) }
+        assertEquals(listOf("running", "ended2", "ended3"), store.all().map { it.id })
+        assertEquals(listOf("ended2", "ended3"), FileChildRunStore(file).all().map { it.id }.filter { it != "running" })
+    }
 }

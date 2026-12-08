@@ -137,4 +137,6 @@
     <string name="plans_none_completed">هیچ کار یکباره انجام نشده است</string>
     <string name="plans_exit_after_title">خروج از Mika پس از پایان کارهای زمان‌بندی‌شده</string>
     <string name="plans_exit_after_sub">وقتی یک کار زمان‌بندی‌شده تمام شود و کار دیگری در حال اجرا نباشد، Mika خارج می‌شود و سرویس‌های پس‌زمینه، از جمله اتصال رایانه و WeChat، را متوقف می‌کند. کار زمان‌بندی‌شدهٔ بعدی سر وقت اجرا می‌شود؛ برای بازگرداندن همه‌چیز Mika را باز کنید.</string>
+    <string name="plans_screen_off_unsupported">این گوشی وقتی قفل است نمی‌تواند خودکار اجرا شود (پایین‌تر از Android 13). مراحل گوشی تا باز کردن قفل منتظر می‌مانند</string>
+    <string name="plans_screen_off_unsupported_value">پشتیبانی نمی‌شود</string>
 </resources>

@@ -63,4 +63,5 @@
     <string name="capsule_voice_not_ready">A entrada por voz não está pronta · toque</string>
     <string name="capsule_voice_service_need_mic">O reconhecimento de fala ainda não pode gravar · toque</string>
     <string name="capsule_voice_open">Abrir o Mika</string>
+    <string name="voice_tts_shut_down">O provedor desativou %1$s. A leitura em voz alta agora usa a voz do sistema; escolha outro modelo abaixo se preferir.</string>
 </resources>

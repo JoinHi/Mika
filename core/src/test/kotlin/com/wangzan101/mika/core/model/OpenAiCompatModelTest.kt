@@ -141,6 +141,37 @@ class OpenAiCompatModelTest {
         assertTrue(streamError(frame("bad input")) is ModelError.BadResponse)
     }
 
+    /** 目录没给输出上限不发 max_tokens;给了就发,服务端 400 点名 max_tokens 时去掉重发一次,之后不再带。 */
+    @Test fun maxTokensOnlyWhenKnownAndDroppedWhenRejected() = runTest {
+        server.enqueue(ok("""{"choices":[{"message":{"content":"a"}}]}"""))
+        model().complete("s", user, emptyList())
+        assertFalse(body().containsKey("max_tokens"))
+
+        val m = OpenAiCompatModel(server.url("/v1").toString().trimEnd('/'), "sk", "m", Capabilities(true, false, 128000, false, maxOutputTokens = 8192), OkHttpClient())
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":{"message":"max_tokens is too large: 8192 > 4096"}}"""))
+        server.enqueue(ok("""{"choices":[{"message":{"content":"a"}}]}"""))
+        server.enqueue(ok("""{"choices":[{"message":{"content":"b"}}]}"""))
+        m.complete("s", user, emptyList())
+        m.complete("s", user, emptyList())
+        assertEquals("8192", body()["max_tokens"]!!.jsonPrimitive.content)
+        assertFalse(body().containsKey("max_tokens"))
+        assertFalse(body().containsKey("max_tokens"))
+    }
+
+    /** 流里的坏帧、空流都标成流内错误(可重试/换模型);非流式回包格式不对仍是确定性错误。 */
+    @Test fun badFramesInStreamAreStreamFaults() = runTest {
+        suspend fun err(body: String): Throwable? {
+            server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(body))
+            return runCatching { model().completeStreaming("s", user, emptyList()) {} }.exceptionOrNull()
+        }
+        for (e in listOf(err("data: {broken\n\n"), err("data: [DONE]\n\n"))) {
+            assertTrue("$e", e is ModelError.BadResponse && ModelErrors.streamFault(e))
+        }
+        server.enqueue(ok("not json"))
+        val plain = runCatching { model().complete("s", user, emptyList()) }.exceptionOrNull()
+        assertTrue("$plain", plain is ModelError.BadResponse && !ModelErrors.transient(plain))
+    }
+
     @Test fun streamingRateLimitAndOverloadErrorsAreClassified() = runTest {
         suspend fun streamError(type: String): ModelError {
             server.enqueue(MockResponse().setHeader("Content-Type", "text/event-stream").setBody(

@@ -1,7 +1,6 @@
 package com.wangzan101.mika.voice.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import com.wangzan101.mika.voice.ondevice.OnDeviceCatalog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -23,7 +22,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -82,10 +80,10 @@ import com.wangzan101.mika.ui.components.MikaDialog
 import com.wangzan101.mika.ui.components.MikaSwitch
 import com.wangzan101.mika.ui.components.PageIntro
 import com.wangzan101.mika.ui.components.PillTone
+import com.wangzan101.mika.ui.components.SecretToggle
 import com.wangzan101.mika.ui.components.SelectChip
 import com.wangzan101.mika.ui.components.StatusPill
 import com.wangzan101.mika.ui.components.SubPage
-import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaShapes
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.MikaType
@@ -895,17 +893,8 @@ private fun SheetField(
                 },
             )
             if (secret) {
-                val description = stringResource(if (revealed) R.string.hide else R.string.show)
-                Icon(
-                    if (revealed) MikaIcons.EyeOff else MikaIcons.Eye,
-                    contentDescription = description,
-                    modifier = Modifier
-                        .testTag("$tag-reveal")
-                        .clickable(role = Role.Button) { revealed = !revealed }
-                        .padding(2.dp)
-                        .size(20.dp),
-                    tint = c.ink3,
-                )
+                // 保持一行的高度:按钮压到 24dp,和输入文字齐平
+                SecretToggle(revealed, { revealed = !revealed }, Modifier.testTag("$tag-reveal").size(24.dp))
             }
         }
         HorizontalDivider(

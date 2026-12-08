@@ -21,7 +21,7 @@ import com.wangzan101.mika.core.run.record.RunSink
 import com.wangzan101.mika.core.run.ResourceScope
 import com.wangzan101.mika.core.run.trace.RunTrace
 import com.wangzan101.mika.core.model.usage.RunUsageTally
-import com.wangzan101.mika.core.model.usage.DeepSeekRunCost
+import com.wangzan101.mika.core.model.usage.RunCost
 import com.wangzan101.mika.core.run.RunSpec
 import com.wangzan101.mika.core.tool.ToolDispatcher
 import com.wangzan101.mika.core.screen.user.UserScreenSource
@@ -52,7 +52,7 @@ internal class RunAssembly(
     val resources = ResourceScope()
     val traceTicket = traces.ticket()
     // 这次运行里经计量的模型请求(含旁路调用),收尾时记进运行记录
-    val tally = RunUsageTally(tokenBudget, if (showCost) DeepSeekRunCost() else null)
+    val tally = RunUsageTally(tokenBudget, if (showCost) RunCost() else null)
     // 手机一侧(内置助手、无障碍、虚拟屏)第一次 launch_app 时才接上:只用网页、沙箱的任务不需要它们
     var connection: com.wangzan101.mika.cap.phone.shell.ShellBinding? = null
     var smsLogin: com.wangzan101.mika.cap.phone.sms.AndroidSmsLogin? = null

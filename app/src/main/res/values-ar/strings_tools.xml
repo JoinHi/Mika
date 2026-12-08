@@ -87,7 +87,7 @@
     <string name="tool_mika_login_site">تسجيل الدخول إلى موقع</string>
     <string name="tool_mika_confirm_login">تأكيد تسجيل الدخول</string>
     <string name="tool_mika_favorites">المواقع المتكررة</string>
-    <string name="tool_wechat_owner">إرسال إلى WeChat الخاص بي</string>
+    <string name="tool_channel_owner">إرسال إلى دردشتي</string>
     <string name="tool_phone_data_read">قراءة بيانات الهاتف</string>
     <string name="tool_phone_data_write">تعديل بيانات الهاتف</string>
     <string name="tool_sms_send">إرسال رسالة نصية</string>

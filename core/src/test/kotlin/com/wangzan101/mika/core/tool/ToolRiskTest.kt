@@ -71,7 +71,7 @@ class ToolRiskTest {
                 "list_device_files", "copy_device_file", "search_device_files", "list_device_directory_hints", "update_device_directory_description",
                 "audio_generate", "audio_save", "audio_transcribe", "speak",
                 "image_generate", "image_edit", "image_save",
-                "video_frames", "video_info", "video_save", "video_generate", "wechat_send_owner",
+                "video_frames", "video_info", "video_save", "video_generate", "channel_send_owner",
                 "phone_data_read", "phone_data_write", "sms_send", "copy_media_to_workspace",
                 "miniapp_open", "miniapp_query", "miniapp_run", "miniapp_undo", "miniapp_save")
         assertEquals(refused, allTools().filter { !it.readOnly }.map { it.name }.toSet())

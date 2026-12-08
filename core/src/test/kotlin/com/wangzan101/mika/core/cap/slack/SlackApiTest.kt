@@ -92,17 +92,10 @@ class SlackApiTest {
         }
     }
 
-    @Test fun pairCodeAndTextSplit() {
+    @Test fun pairCodeExtraction() {
         assertTrue(SlackApi.extractPairCode("!pair ab23cd", "AB23CD"))
         assertTrue(SlackApi.extractPairCode("/pair AB23CD", "AB23CD"))
         assertFalse(SlackApi.extractPairCode("!pair WRONG", "AB23CD"))
-
-        val p1 = "a".repeat(2500)
-        val p2 = "b".repeat(2500)
-        val chunks = SlackApi.splitSlackText("$p1\n\n$p2", maxLen = 3900)
-        assertEquals(2, chunks.size)
-        assertEquals(p1, chunks[0])
-        assertEquals(p2, chunks[1])
     }
 
     @Test fun socketLeavesTheEnvelopeUnacknowledgedWhenSavingFails() = runTest {
@@ -130,13 +123,6 @@ class SlackApiTest {
             assertTrue("server received WebSocket close", closed.await(5, TimeUnit.SECONDS))
             assertTrue("failed writes must be retried by Slack: $acks", acks.isEmpty())
         }
-    }
-
-    @Test fun splitSlackTextKeepsSurrogatePairTogether() {
-        // No newline or space to break at, and the emoji straddles the hard cut at maxLen.
-        val text = "中".repeat(3899) + "😀" + "文"
-        val chunks = SlackApi.splitSlackText(text, maxLen = 3900)
-        assertEquals(listOf("中".repeat(3899), "😀文"), chunks)
     }
 
     @Test fun authTestAndPostMessageWithRetry() = runTest {

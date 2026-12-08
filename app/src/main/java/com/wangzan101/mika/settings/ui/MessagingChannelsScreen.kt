@@ -13,7 +13,6 @@ import com.wangzan101.mika.discord.DiscordRuntime
 import com.wangzan101.mika.discord.ui.DiscordEntryStatus
 import com.wangzan101.mika.slack.SlackRuntime
 import com.wangzan101.mika.slack.ui.SlackEntryStatus
-import com.wangzan101.mika.telegram.TelegramConnectionState
 import com.wangzan101.mika.telegram.ui.TelegramEntryStatus
 import com.wangzan101.mika.ui.components.GroupCard
 import com.wangzan101.mika.ui.components.GroupLabel
@@ -24,7 +23,6 @@ import com.wangzan101.mika.ui.components.RowChevron
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.MikaType
-import com.wangzan101.mika.wechat.WechatConnectionState
 import com.wangzan101.mika.wechat.ui.WechatEntryStatus
 
 /**
@@ -33,10 +31,10 @@ import com.wangzan101.mika.wechat.ui.WechatEntryStatus
  */
 @Composable
 internal fun MessagingChannelsScreen(
-    wechatState: WechatConnectionState,
+    wechatState: ChannelConnectionState,
     wechatBound: Boolean,
     onOpenWechat: () -> Unit,
-    telegramState: TelegramConnectionState,
+    telegramState: ChannelConnectionState,
     telegramBound: Boolean,
     onOpenTelegram: () -> Unit,
     discord: DiscordRuntime?,
@@ -111,16 +109,16 @@ internal fun MessagingChannelsScreen(
 /** Concise live status summary shown on the Settings Home "Messaging channels" row. */
 @Composable
 internal fun MessagingChannelsSummary(
-    wechatState: WechatConnectionState,
-    telegramState: TelegramConnectionState,
+    wechatState: ChannelConnectionState,
+    telegramState: ChannelConnectionState,
     discord: DiscordRuntime?,
     slack: SlackRuntime?,
 ) {
     val discordState = discord?.state?.collectAsState()?.value
     val slackState = slack?.state?.collectAsState()?.value
     val connectedCount = countConnectedChannels(
-        wechatConnected = wechatState is WechatConnectionState.Connected,
-        telegramConnected = telegramState is TelegramConnectionState.Connected,
+        wechatConnected = wechatState is ChannelConnectionState.Connected,
+        telegramConnected = telegramState is ChannelConnectionState.Connected,
         discordConnected = discordState is ChannelConnectionState.Connected,
         slackConnected = slackState is ChannelConnectionState.Connected,
     )

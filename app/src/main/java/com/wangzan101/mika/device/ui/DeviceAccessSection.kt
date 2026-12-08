@@ -29,6 +29,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import com.wangzan101.mika.R
 import com.wangzan101.mika.core.device.CredentialKind
 import com.wangzan101.mika.core.device.DeviceCredential
+import com.wangzan101.mika.device.CredentialUnlock
 import com.wangzan101.mika.settings.DeviceAccessSettings
 import com.wangzan101.mika.ui.components.ButtonKind
 import com.wangzan101.mika.ui.components.ButtonSize
@@ -97,8 +98,11 @@ fun DeviceAccessSection(settings: DeviceAccessSettings, localTasks: Boolean = fa
         val unlockEnabled = if (localTasks) config.localEnabled else config.enabled
         // 滑动解锁或没有锁屏的手机不用凭据也能解;只有设了安全锁屏(PIN、密码、图案)时才提醒。读不到按设了算。
         val deviceSecure = runCatching { context.getSystemService(KeyguardManager::class.java)?.isDeviceSecure }.getOrNull() ?: true
-        val missingRequiredCredential = unlockEnabled && deviceSecure && config.kind == null && !config.blocked
+        // 安卓 13 以下设了锁屏密码:锁屏时输不了凭据,如实说明,不让存用不上的凭据(已存的仍可清除)
+        val unsupported = deviceSecure && !CredentialUnlock.supported()
+        val missingRequiredCredential = unlockEnabled && deviceSecure && config.kind == null && !config.blocked && !unsupported
         val subtitle = when {
+            unsupported -> R.string.device_access_unlock_unsupported
             config.blocked -> R.string.device_access_blocked
             config.kind == CredentialKind.Pin -> R.string.device_access_pin_saved
             config.kind == CredentialKind.Password -> R.string.device_access_password_saved
@@ -108,11 +112,11 @@ fun DeviceAccessSection(settings: DeviceAccessSettings, localTasks: Boolean = fa
         ListRow(
             MikaIcons.Key, stringResource(R.string.device_access_credential), stringResource(subtitle),
             tone = when {
-                config.blocked -> TileTone.Bad
-                missingRequiredCredential -> TileTone.Warn
+                config.blocked && !unsupported -> TileTone.Bad
+                missingRequiredCredential || unsupported -> TileTone.Warn
                 else -> TileTone.Neutral
             },
-            onClick = { if (!busy) { kind = config.kind ?: CredentialKind.Pin; editing = true } },
+            onClick = if (unsupported) null else ({ if (!busy) { kind = config.kind ?: CredentialKind.Pin; editing = true } }),
             modifier = if (localTasks) Modifier.focusHighlightTarget(SettingsFocusKey.LOCK_SCREEN_CREDENTIAL) else Modifier,
         )
         if (config.kind != null) RowActions {

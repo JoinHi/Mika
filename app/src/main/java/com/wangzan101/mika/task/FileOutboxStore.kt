@@ -20,7 +20,11 @@ import kotlinx.serialization.json.put
 import java.io.File
 
 /** 送达账本持久化；Attempting 在进程重启后是结果不明，不能自动重发。 */
-class FileOutboxStore(private val file: File) : OutboxStore {
+class FileOutboxStore(
+    private val file: File,
+    /** 已有结果（送达、失败、不明）的记录最多保留的条数；待发、发送中的一律保留。 */
+    private val maxEnded: Int = LEDGER_MAX_ENDED,
+) : OutboxStore {
     private val records = linkedMapOf<String, DeliveryRecord>()
 
     init {
@@ -59,8 +63,12 @@ class FileOutboxStore(private val file: File) : OutboxStore {
 
     @Synchronized override fun saveAll(records: List<DeliveryRecord>) {
         if (records.isEmpty()) return
-        val next = LinkedHashMap(this.records)
-        records.forEach { next[it.delivery.id] = it }
+        val merged = LinkedHashMap(this.records)
+        records.forEach { merged[it.delivery.id] = it }
+        // 待发和发送中的不能丢（恢复要靠它们）；有结果的只留最近的，账本才不会随使用无限增长
+        val next = retainRecent(merged, maxEnded, records.map { it.delivery.id }) {
+            it.state != DeliveryState.Pending && it.state != DeliveryState.Attempting
+        }
         file.parentFile?.mkdirs()
         val json = JsonArray(next.values.map { r -> buildJsonObject {
             val d = r.delivery

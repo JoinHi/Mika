@@ -316,7 +316,7 @@
         <item quantity="other">%1$d MB</item>
     </plurals>
     <string name="settings_workspace_size_limit">Limite por espaço de trabalho</string>
-    <string name="settings_workspace_size_limit_sub">Espaço do workspace para anexos do chat e importações de arquivos do dispositivo. Padrão: 4 GB.</string>
+    <string name="settings_workspace_size_limit_sub">Espaço de cada workspace; conta tudo o que é salvo nele: arquivos criados no sandbox, anexos do chat, importações de arquivos do dispositivo, imagens de apps de chat e arquivos enviados de um computador. Padrão: 4 GB.</string>
     <plurals name="settings_workspace_size_limit_gb_n">
         <item quantity="one">%1$d GB</item>
         <item quantity="many">%1$d GB</item>

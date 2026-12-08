@@ -65,4 +65,5 @@
     <string name="capsule_voice_not_ready">Ses girişi hazır değil · dokunun</string>
     <string name="capsule_voice_service_need_mic">Konuşma tanıma henüz kaydedemiyor · dokunun</string>
     <string name="capsule_voice_open">Mika\'yı aç</string>
+    <string name="voice_tts_shut_down">%1$s sağlayıcı tarafından kullanımdan kaldırıldı. Sesli okuma artık sistem sesini kullanıyor; isterseniz aşağıdan başka bir model seçin.</string>
 </resources>

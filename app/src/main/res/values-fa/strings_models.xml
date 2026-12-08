@@ -290,6 +290,7 @@
     <string name="models_group_members">اعضا</string>
     <string name="models_group_member_count">%1$d مدل</string>
     <string name="models_group_no_members">هنوز عضوی نیست. دست‌کم یک مدل اضافه کنید.</string>
+    <string name="models_group_all_members_added">همه مدل‌های در دسترس از قبل در این گروه هستند.</string>
     <string name="models_group_priority">اولویت %1$d</string>
     <string name="models_group_up">بالا</string>
     <string name="models_group_down">پایین</string>

@@ -300,7 +300,7 @@
         <item quantity="other">%1$d MB</item>
     </plurals>
     <string name="settings_workspace_size_limit">Batas per ruang kerja</string>
-    <string name="settings_workspace_size_limit_sub">Ruang penyimpanan untuk lampiran obrolan dan impor berkas perangkat. Bawaan 4 GB.</string>
+    <string name="settings_workspace_size_limit_sub">Ruang untuk setiap ruang kerja, semua yang disimpan di sana ikut dihitung: berkas yang dibuat di sandbox, lampiran obrolan, impor berkas perangkat, gambar dari aplikasi obrolan, dan berkas yang dikirim dari komputer. Bawaan 4 GB.</string>
     <plurals name="settings_workspace_size_limit_gb_n">
         <item quantity="other">%1$d GB</item>
     </plurals>

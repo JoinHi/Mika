@@ -125,16 +125,21 @@ class DiscordStore internal constructor(
         peer: ChannelPeer,
         text: String,
         replyToAskId: String? = null,
-        imageFailure: Boolean = false,
+        noticeOnly: Boolean = false,
         requireMatchingAsk: Boolean? = null,
     ): PendingChannelMessage? {
         if (!accepts(peer) || hasMessage(messageId)) return null
-        val entry = PendingChannelMessage(messageId, peer, text, replyToAskId, imageFailure, requireMatchingAsk)
+        val entry = PendingChannelMessage(messageId, peer, text, replyToAskId, noticeOnly, requireMatchingAsk)
         writeState(state.copy(pending = state.pending + entry))
         return entry
     }
 
     @Synchronized fun pending(): List<PendingChannelMessage> = state.pending
+
+    /** 离线补收从这条之后开始:收过(确认过或待处理)的消息里编号最大的;还没收过时为空,不补。 */
+    @Synchronized fun catchUpCursor(): String? =
+        (state.acknowledgedMessages + state.pending.map { it.messageId })
+            .maxWithOrNull(compareBy({ it.length }, { it }))
 
     @Synchronized fun acknowledge(messageId: String) {
         if (messageId in state.acknowledgedMessages && state.pending.none { it.messageId == messageId }) return

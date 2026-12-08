@@ -270,6 +270,7 @@
     <string name="tool_share_image">Görseli uygulamaya paylaş</string>
     <string name="models_group_add">Ekle</string>
     <string name="models_group_add_member">Model ekle</string>
+    <string name="models_group_all_members_added">Kullanılabilir tüm modeller zaten bu grupta.</string>
     <string name="models_group_delete">Bu grubu sil</string>
     <string name="models_group_delete_body">Bu grubu kullanan roller seçilmemiş, yok ya da ana model durumuna geri döner.</string>
     <string name="models_group_delete_title">\“%1$s\” silinsin mi?</string>

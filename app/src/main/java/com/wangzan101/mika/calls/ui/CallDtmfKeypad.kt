@@ -91,7 +91,7 @@ internal fun CallDtmfKeypadDialog(
                 }
                 if (blocked || feedback != null) {
                     Text(
-                        text = if (blocked) stringResource(R.string.calls_dtmf_sending) else feedback?.message.orEmpty(),
+                        text = if (blocked) stringResource(R.string.calls_dtmf_sending) else feedback?.text?.display().orEmpty(),
                         style = MikaType.Caption,
                         color = if (feedback?.ok == false) MaterialTheme.colorScheme.error else colors.ink2,
                         modifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }.testTag("call-dtmf-status"),

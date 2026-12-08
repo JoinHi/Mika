@@ -1,6 +1,7 @@
 package com.wangzan101.mika.chat.ui
 
 import androidx.compose.foundation.gestures.scrollBy
+import com.wangzan101.mika.export.ExportConversationDialog
 import com.wangzan101.mika.core.agent.QuoteMessage
 import com.wangzan101.mika.ui.components.DirectionalIcon
 import com.wangzan101.mika.ui.components.GlassSurface
@@ -230,6 +231,7 @@ fun ChatScreen(
     var showUsage by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
     var showRecords by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
     var showTasks by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
+    var showExport by rememberSaveable(ui.conversationId) { mutableStateOf(false) }
     var showChecklists by remember(ui.conversationId) { mutableStateOf(false) }
     var checklistIncoming by remember(ui.conversationId) { mutableStateOf<ChecklistSource?>(null) }
     var pendingChecklistDraft by remember(ui.conversationId) { mutableStateOf<String?>(null) }
@@ -522,6 +524,7 @@ fun ChatScreen(
                                 onRecords = { showRecords = true },
                                 onTasks = { showTasks = true },
                                 onCallSettings = openCallSettings,
+                                onExport = { showExport = true }.takeIf { ui.conversationId != null && ui.exchanges.isNotEmpty() },
                                 bare = true,
                             )
                         }
@@ -691,6 +694,11 @@ fun ChatScreen(
         // 面板里的「当前模型」跟着本对话在主模型入口里存的选择走,和这个对话下一次任务用的一致
         if (showUsage) ConversationUsageSheet(ui.conversationId, onDismiss = { showUsage = false }, onOpenUsage = openUsage,
             mainOverride = ui.mainModel.override)
+    if (showExport) {
+        ui.conversationId?.let { id ->
+            ExportConversationDialog(id, ChatCopy.title(ui.exchanges), onDismiss = { showExport = false })
+        }
+    }
     if (showRecords) {
         CallRecordsSheet(
             callLog, current = callLog.lastOrNull { it.endMs == null }?.id.orEmpty(),

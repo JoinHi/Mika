@@ -2,7 +2,7 @@ package com.wangzan101.mika.core.run.record
 
 import com.wangzan101.mika.core.learn.replay.Anchors
 import com.wangzan101.mika.core.learn.replay.Selector
-import com.wangzan101.mika.core.model.usage.DeepSeekCost
+import com.wangzan101.mika.core.model.usage.TaskCost
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -264,11 +264,13 @@ sealed interface RunEvent {
      * [unreported] / [httpUnreported] 分别是没报用量的逻辑调用数、没有对应最终用量的实际请求数,不估算失败请求的 token。
      * 收尾时记一条,在 [TaskEnded] 之后;交出回答后的结局判定、记忆提取不在其中(Token 用量页都算)。
      */
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     @Serializable @SerialName("model_calls")
     data class ModelCalls(
         override val atMs: Long, val calls: Int, val unreported: Int, val inputTokens: Long, val outputTokens: Long, val cachedTokens: Long,
         val httpCalls: Int? = null, val httpUnreported: Int? = null,
-        val deepSeekCost: DeepSeekCost? = null,
+        /** 费用估算(见 [com.wangzan101.mika.core.model.usage.RunCost]);旧记录里叫 deepSeekCost,照旧读出。 */
+        @kotlinx.serialization.json.JsonNames("deepSeekCost") val cost: TaskCost? = null,
     ) : RunEvent
 
     /**

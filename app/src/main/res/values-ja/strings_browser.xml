@@ -27,6 +27,7 @@
     <string name="browser_downloads">ダウンロード</string>
     <string name="browser_download_started">%1$s をダウンロード中</string>
     <string name="browser_download_failed_start">このファイルはダウンロードできません</string>
+    <string name="browser_download_too_large">ファイルが大きすぎてダウンロードできません</string>
     <string name="browser_download_empty">ダウンロードはまだありません</string>
     <string name="browser_download_running">ダウンロード中…</string>
     <string name="browser_download_done">ダウンロード済み</string>

@@ -287,6 +287,7 @@
     <string name="models_group_members">Thành viên</string>
     <string name="models_group_member_count">%1$d mô hình</string>
     <string name="models_group_no_members">Chưa có thành viên nào. Hãy thêm ít nhất một mô hình.</string>
+    <string name="models_group_all_members_added">Tất cả mô hình khả dụng đều đã có trong nhóm này.</string>
     <string name="models_group_priority">Ưu tiên %1$d</string>
     <string name="models_group_up">Lên</string>
     <string name="models_group_down">Xuống</string>

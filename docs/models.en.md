@@ -24,7 +24,7 @@ Subscribe to [OpenDesign Go](https://go.open-design.ai/) and create a workspace 
 
 ## Check task cost
 
-When using the official DeepSeek API, turn on **Show task cost** under **Settings › Task running**. After a new task ends, the estimate appears in Chinese yuan next to the token count. Mika uses the official price table and the usage recorded for the task. It shows a range during possible weekday peak hours and marks estimates as partial when some requests cannot be priced. Check your DeepSeek bill for the final charge.
+When using the official DeepSeek API, turn on **Show task cost** under **Settings › Preferences › Task running**. After a new task ends, the estimate appears in Chinese yuan next to the token count. Mika uses the official price table and the usage recorded for the task. It shows a range during possible weekday peak hours and marks estimates as partial when some requests cannot be priced. Check your DeepSeek bill for the final charge.
 
 ## Jev decision model (optional)
 
@@ -59,6 +59,34 @@ If the phone has no usable built-in recognition and you don't want to use a prov
 - **Calls don't use voice packs**: in-app calls and AI phone calls keep their own recognition, and their lists don't show voice packs.
 - **Traditional Chinese**: when the language is Traditional Chinese, the recognized text currently comes out in Simplified Chinese.
 - Deleting a pack that voice input is using switches it back to Auto.
+
+## Voice services
+
+Models for voice input, reading replies aloud and voice calls are all managed under Settings › Models › Voice › Voice services. Enter a key once per service, and all its listen, speak and realtime models become available.
+
+- **This phone · free**: the phone's built-in speech recognition and system text-to-speech. Nothing to fill in.
+- **From chat accounts**: if a chat provider you already added under Models shares its key with a voice service, that service's voice models are listed here automatically, marked "Automatic", and use the chat account's key, so you don't enter it again. Services whose keys aren't shared are not listed: a Volcano Ark (text) key and a Doubao speech console key are different, and a Zhipu Coding Plan key does not include voice; an Alibaba Cloud Bailian Token Plan key only works for one-shot recognition.
+- **Built in — just add a key**:
+
+| Service | What it does | What to enter |
+| --- | --- | --- |
+| Alibaba Cloud Bailian | Speech input (including streaming), read aloud | API key, region (Beijing / Singapore), workspace (optional) |
+| Volcano Engine | Doubao speech input (streaming), Doubao read aloud, Doubao realtime calls | API key, or App ID plus Access Token |
+| MiniMax | Read aloud | API key, region |
+| SiliconFlow | Speech input, read aloud | API key |
+| Zhipu | Speech input, read aloud | API key |
+| Xiaomi MiMo | Read aloud | API key |
+| Tencent Cloud | Speech input (including 8k phone audio), read aloud | SecretId, SecretKey |
+| iFlytek | Speech input, read aloud | App ID, API key, APISecret |
+| OpenAI | Speech input, read aloud, realtime calls | API key |
+| Google Gemini | Speech input, read aloud | API key |
+| Azure Speech | Speech input, read aloud | API key, region (such as eastasia) |
+| ElevenLabs | Speech input, read aloud | API key |
+| Deepgram | Speech input, read aloud | API key |
+| Groq | Speech input, read aloud | API key |
+
+- Most services can fetch their full model list; for the others, use the built-in models or type a model name.
+- **Advanced**: "OpenAI-compatible service" takes an address and a key and covers speech input, read aloud and realtime voice; "Self-hosted recognition" is a streaming recognition service on your own network, address only, no account; there is also "Custom".
 
 ## Sign in with an account (no key needed)
 
@@ -121,6 +149,21 @@ Under a role card in **Settings › Models** you can add fallback models for the
 - Rate limits, server 5xx errors, network errors, an invalid key, exhausted quota, a missing or unavailable model, no tool support or an expired sign-in move on to the next fallback. Content refusals, an over-long context and malformed requests do not; the error is reported as is.
 - Once a task has switched to a fallback, the rest of that task uses it; the next task starts from the main model again.
 - If the whole chain fails, the error says what went wrong with the main model and with each fallback.
+
+## Model groups
+
+Put several models, from different providers if you like, into a group. Wherever you pick the main, vision or light model, groups are listed next to single models and can be picked directly.
+
+- **Where**: "Model groups" on the Settings › Models page. A new group gets a name (for example "Main with fallback"), a strategy and members; members can be moved up or down to set priority, paused, given their own context setting, or removed.
+- **Strategies**:
+  - Switch in order (default): use the next model only when the previous one fails.
+  - Rotate by conversation: each new conversation is assigned a member and then stays on it.
+  - Fastest recently: prefer the member with the best recent success rate and latency.
+- **Keep one model per conversation**: on by default; switches only on failure, to avoid changing the prompt prefix.
+- **What happens on failure**: rate limits, server errors, network errors, an invalid key, exhausted quota, an unavailable model, no tool support or an expired sign-in first retry the same model, then move to the next member. Content refusals, an over-long context and malformed requests do not switch. A group only sends the request to another provider after a failure; the same request is never sent to several providers in parallel. If every member fails and the role also has fallback models, the fallbacks take over.
+- **Requirements**: a main-model group can only hold models that can call tools; a vision group needs at least one model that can see images.
+- **Privacy**: if a member fails, that request (screenshots included) may be sent to another provider in the group.
+- Deleting a group puts the roles that used it back to unset, none, or the main model.
 
 ## ChatGPT reports a workspace access error after switching accounts
 

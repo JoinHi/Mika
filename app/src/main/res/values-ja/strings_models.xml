@@ -288,6 +288,7 @@
     <string name="models_group_members">メンバー</string>
     <string name="models_group_member_count">%1$d 個のモデル</string>
     <string name="models_group_no_members">メンバーがまだありません。少なくとも1つ追加してください。</string>
+    <string name="models_group_all_members_added">利用可能なモデルはすべてこのグループに追加済みです。</string>
     <string name="models_group_priority">優先度 %1$d</string>
     <string name="models_group_up">上へ</string>
     <string name="models_group_down">下へ</string>

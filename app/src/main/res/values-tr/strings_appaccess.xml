@@ -9,7 +9,6 @@
     <string name="appaccess_refreshing">Kategorilendiriliyor…</string>
     <string name="appaccess_refresh">Uygulama listesini yenile</string>
     <string name="appaccess_recommend">Engellenmesi önerilir</string>
-    <string name="appaccess_recommend_count">Engellenmesi önerilir · %1$d</string>
     <string name="appaccess_allow_all">Tümüne izin ver</string>
     <string name="appaccess_risk_note">Otomatik çalıştırma bunlar için hesap sınırları getirebilir; ihtiyacınız olmayanları engelleyin.</string>
     <string name="appaccess_blocked">Engellendi</string>
@@ -50,4 +49,10 @@
     <string name="appaccess_share_unblock">Engellenenlerden kaldır</string>
     <string name="appaccess_share_cancel">Paylaşımı iptal et</string>
     <string name="appaccess_share_expired">Ekran paylaşımı izninin süresi doldu. Yeni bir ekran görüntüsü alın.</string>
+
+    <string name="appaccess_unavailable_title">Uygulama erişimi kullanılamıyor</string>
+    <string name="appaccess_loading">Uygulamalar yükleniyor…</string>
+    <string name="appaccess_empty_search">Eşleşen uygulama yok</string>
+    <string name="appaccess_clear_search">Aramayı temizle</string>
+    <string name="appaccess_empty_apps">Başlatılabilir uygulama bulunamadı</string>
 </resources>

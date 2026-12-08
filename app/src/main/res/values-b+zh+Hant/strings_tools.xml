@@ -87,7 +87,7 @@
     <string name="tool_mika_login_site">請你登入網站</string>
     <string name="tool_mika_confirm_login">核對登入</string>
     <string name="tool_mika_favorites">常用網站</string>
-    <string name="tool_wechat_owner">發送到我的微信</string>
+    <string name="tool_channel_owner">發送到我的渠道</string>
     <string name="tool_phone_data_read">讀取手機資料</string>
     <string name="tool_phone_data_write">修改手機資料</string>
     <string name="tool_sms_send">傳送簡訊</string>

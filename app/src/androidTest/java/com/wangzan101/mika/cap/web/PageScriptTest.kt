@@ -85,6 +85,23 @@ class PageScriptTest {
     }
 
     @Test
+    fun readsBlobUrlsTheSiteAlreadyRevoked() = runBlocking<Unit> {
+        open("files.html")
+        // 网页常见的做法:生成网址、点下载、马上 revoke;下载监听交来网址时用网址已读不出
+        suspend fun revokedUrl(text: String) = Json.parseToJsonElement(js(
+            "(function(){var u=URL.createObjectURL(new Blob(['$text'],{type:'text/csv'}));URL.revokeObjectURL(u);return u;})()",
+        )).jsonPrimitive.content
+        val first = page.readBlob(revokedUrl("a,b"), 1024) as PageScript.Blob.Ok
+        assertEquals("a,b", String(first.bytes))
+        assertEquals("text/csv", first.mime)
+        // 只装下载部分的脚本(用户浏览器用的)与读屏脚本同在一页时,也读得到
+        val downloadsOnly = PageScript(tab, useDocumentStart = false, downloadsOnly = true)
+        downloadsOnly.install()
+        val second = downloadsOnly.readBlob(revokedUrl("c,d"), 1024) as PageScript.Blob.Ok
+        assertEquals("c,d", String(second.bytes))
+    }
+
+    @Test
     fun rolesAndAccessibleNames() = runBlocking<Unit> {
         open("elements.html")
         val expected = mapOf(

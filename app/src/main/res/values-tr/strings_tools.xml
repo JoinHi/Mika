@@ -87,7 +87,7 @@
     <string name="tool_mika_login_site">Bir sitede oturum aç</string>
     <string name="tool_mika_confirm_login">Oturumu onayla</string>
     <string name="tool_mika_favorites">Sık kullanılan siteler</string>
-    <string name="tool_wechat_owner">WeChat\'ıma gönder</string>
+    <string name="tool_channel_owner">Sohbetime gönder</string>
     <string name="tool_phone_data_read">Telefon verilerini oku</string>
     <string name="tool_phone_data_write">Telefon verilerini değiştir</string>
     <string name="tool_sms_send">SMS gönder</string>

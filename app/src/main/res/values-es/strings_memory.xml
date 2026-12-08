@@ -37,7 +37,7 @@
     <string name="pin">Fijar</string>
     <string name="memory_clear_q">¿Borrar todo?</string>
     <string name="memory_clear_sure">¿Seguro que quieres borrar?</string>
-    <string name="memory_clear_body">Se eliminarán toda la memoria, las habilidades aprendidas y los borradores.</string>
+    <string name="memory_clear_body">Se eliminarán toda la memoria, lo guardado en «Sobre ti», las tareas anteriores, las habilidades aprendidas, el conocimiento de apps y los borradores.</string>
     <string name="memory_clear_final">Esto no se puede deshacer.</string>
     <string name="memory_pinned_prefix">"Fijado · "</string>
     <string name="memory_was">Antes: %1$s</string>
@@ -45,6 +45,7 @@
     <string name="memory_keywords">Palabras clave (separadas por espacios)</string>
     <string name="memory_sensitive">No recuerdo este tipo de información</string>
     <string name="memory_too_long">Un recuerdo debe tener entre 1 y 200 caracteres</string>
+    <string name="memory_length">%1$d / %2$d caracteres</string>
     <string name="memory_full">La memoria está llena; elimina algunos primero</string>
     <string name="memory_unavailable">Ahora mismo no se puede leer la memoria; inténtalo más tarde</string>
     <string name="memory_not_changed">No se pudo cambiar</string>

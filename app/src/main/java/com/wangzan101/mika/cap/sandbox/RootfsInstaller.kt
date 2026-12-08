@@ -56,7 +56,7 @@ internal val InstallStep.label: String get() = when (this) {
  * 准备运行环境:检查 → 解出自带的根文件系统 → 配置 → 同步技能 → 完成。不联网。
  * 每步完成记进 [SandboxState],下次从记录那一步的下一步开始;失败时状态为 Broken(原因)并抛出。
  * 自带的版本变了(Mika 升级)就重新解包:解到新目录,校验通过后换上,工作区和家目录([SandboxDirs.home])不动;
- * 用户自己 `apk add` 过的包(旧的 /etc/apk/world 比新的多出来的)在配置那步重装一次。
+ * 用户自己 `apk add` 过的包在允许联网时重装;下不到索引(网络不通)就留着清单下次再试,下到了就每个包都有定论。
  *
  * 参数除 [dirs]、[state]、[bundle] 外是测试用的接缝,默认值即真机行为。
  */
@@ -75,19 +75,29 @@ class RootfsInstaller(
     private val clientScript: () -> ByteArray? = { null },
     private val dnsServers: () -> List<String> = { emptyList() },
     private val syncSkills: suspend () -> Unit = {},
-    /** 换运行环境后重装用户装过的包:在沙箱里跑 `apk add`,返回(退出码, 输出);不给时不重装。 */
-    private val restorePackages: (suspend (List<String>) -> Pair<Int, String>)? = null,
+    /** 换运行环境后重装用户装过的包:在沙箱里跑 `apk <参数>`,返回(退出码, 输出);不给时不重装。 */
+    private val runApk: (suspend (List<String>) -> Pair<Int, String>)? = null,
 ) {
     private val fresh get() = File(dirs.root, "rootfs.new")
     private val old get() = File(dirs.root, "rootfs.old")
-    /** 换上新运行环境后待重装的包(空白分隔);重装试过一次就删。在 `files/sandbox/` 下、沙箱碰不到。 */
-    private val pendingPackages get() = File(dirs.root, "apk-restore")
+    private val pendingPackages get() = state.pendingPackageRestore
+    /** 有待重装的包、而且现在能联网去装。 */
+    private val restoreDue get() = runApk != null && pendingPackages.isFile && state.networkAllowed
 
     /** 和重置、技能同步、跑命令等一切写 `files/sandbox/` 的操作经 [SandboxTree] 互斥。 */
     suspend fun install(onProgress: (InstallStep, Int) -> Unit) = dirs.tree.exclusive {
         withContext(Dispatchers.IO) {
             val upToDate = state.installedVersion == bundle.version
             if (state.completedStep() == InstallStep.Done && state.status.value is SandboxStatus.Ready && upToDate) {
+                // 补装期间独占着沙箱目录:显示成「准备中」,要用沙箱的先等它,而不是就绪了却卡在锁上
+                if (restoreDue) {
+                    state.installing(InstallStep.Configure.label, PERCENT.getValue(InstallStep.Configure))
+                    try {
+                        reinstallUserPackages()
+                    } finally {
+                        state.cleared()
+                    }
+                }
                 onProgress(InstallStep.Done, 100)
                 return@withContext
             }
@@ -203,20 +213,41 @@ class RootfsInstaller(
         reinstallUserPackages()
     }
 
-    /** 重装换运行环境前用户装过的包;失败只记日志,不挡安装。试过一次(不论成败)就不再试。 */
+    /** 重装待重装清单里的包;网络不通(或中途出错)时清单留着下次再试,否则这次之后删掉清单。 */
     private suspend fun reinstallUserPackages() {
-        val packages = readPending()
-        val restore = restorePackages
-        if (packages.isEmpty() || restore == null) return
+        val apk = runApk?.takeIf { restoreDue } ?: return
         try {
-            val (code, out) = restore(packages)
-            if (code != 0) Log.w(TAG, "reinstalling user packages $packages failed ($code): ${out.takeLast(2000)}")
+            val packages = readPending()
+            if (packages.isNotEmpty() && !restore(apk, packages)) return
+            Files.deleteIfExists(pendingPackages.toPath())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "reinstalling user packages $packages failed", e)
+            Log.w(TAG, "reinstalling user packages failed", e)
         }
-        pendingPackages.delete()
+    }
+
+    /**
+     * 先下索引:下不到算网络不通,返回 false(整份留着)。下到了,每个包这次都有定论:先一起装(`apk add` 全有或全无),
+     * 不行再逐个装,逐个也装不上的(新版 Alpine 里没有了、改名了、冲突等)记日志放弃,不让一个坏包拖住其他包、也不无限重试。
+     */
+    private suspend fun restore(apk: suspend (List<String>) -> Pair<Int, String>, packages: List<String>): Boolean {
+        val (updated, updateOut) = apk(listOf("update", "-q"))
+        if (updated != 0) {
+            Log.w(TAG, "package index unreachable ($updated), keeping $packages for later: ${updateOut.takeLast(2000)}")
+            return false
+        }
+        val (code, out) = apk(listOf("add", "-q") + packages)
+        if (code == 0) return true
+        if (packages.size == 1) {
+            Log.w(TAG, "dropping user package $packages ($code): ${out.takeLast(2000)}")
+            return true
+        }
+        for (p in packages) {
+            val (c, o) = apk(listOf("add", "-q", p))
+            if (c != 0) Log.w(TAG, "dropping user package $p ($c): ${o.takeLast(2000)}")
+        }
+        return true
     }
 
     private fun readPending(): List<String> = if (pendingPackages.isFile) worldEntries(pendingPackages.readText()) else emptyList()
@@ -254,7 +285,7 @@ class RootfsInstaller(
 
     companion object {
         private const val TAG = "RootfsInstaller"
-        /** 重装用户包的时限:要下索引、下包。 */
+        /** 每次 `apk` 的时限:下索引、下包。 */
         private const val RESTORE_TIMEOUT_SEC = 600
 
         /** world 文件里的条目(空白分隔,可带版本约束,如 `foo>=1.2`)。 */
@@ -280,20 +311,20 @@ class RootfsInstaller(
                 clientScript = { runCatching { app.assets.open("sandbox/mika").use { it.readBytes() } }.getOrNull() },
                 dnsServers = { AndroidSandbox.dns(app) },
                 syncSkills = { SkillsSync.sync(dirs) },
-                restorePackages = { packages ->
-                    val state = SandboxState.get(app)
-                    runApkAdd(dirs, state.networkAllowed, if (state.networkAllowed) NetProxyStore.get(app).get() else "", packages)
+                runApk = { args ->
+                    val network = SandboxState.get(app).networkAllowed
+                    launchApk(dirs, network, if (network) NetProxyStore.get(app).get() else "", args)
                 },
             )
         }
 
-        /** 在(已换上、已配置好的)沙箱里先下索引再 `apk add`;包名经 `"$@"` 传,不拼进命令。 */
-        private suspend fun runApkAdd(dirs: SandboxDirs, network: Boolean, proxy: String, packages: List<String>): Pair<Int, String> {
+        /** 在(已换上、已配置好的)沙箱里跑 `apk <args>`;参数直接作为 argv 传,不拼进命令。 */
+        private suspend fun launchApk(dirs: SandboxDirs, network: Boolean, proxy: String, args: List<String>): Pair<Int, String> {
             val ws = File(dirs.tmp, "apk-restore")
             dirs.ensureBindSources(ws)
             val cmd = ProcRunner.argv(
                 dirs, ws, "", RESTORE_TIMEOUT_SEC, network, dirs.procStandIns.list()?.sorted().orEmpty(),
-                listOf("/bin/sh", "-c", "apk update -q && apk add -q \"\$@\"", "sh") + packages,
+                listOf("/bin/sh", "-c", "exec apk \"\$@\"", "sh") + args,
             )
             val o = AndroidSandbox.launch(cmd, ProcRunner.env(dirs, null, null, "", proxy), RESTORE_TIMEOUT_SEC * 1000L + 10_000)
             return o.exitCode to String(o.output, Charsets.UTF_8)

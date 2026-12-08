@@ -31,6 +31,7 @@ class RemoteChannelsTest {
         val failStart: Boolean = false,
     ) : ChannelRuntime {
         override val channel = FakeChannel(id)
+        override val titleRes = 0
         var stops = 0
         var starts = 0
         val unlockAsks = mutableListOf<ChannelPeer>()

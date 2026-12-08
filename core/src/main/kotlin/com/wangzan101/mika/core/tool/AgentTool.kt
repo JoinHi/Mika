@@ -39,7 +39,7 @@ enum class Verb {
     RootCommand,
     CallState, CallDial, CallAnswer, CallHangup, CallTakeover,
     Wait, AskUser, RequestConfirmation, HandToUser, HandleObstacle, EndNotDone,
-    KnowledgeSearch, KnowledgeRead, SkillSearch, SkillRead, SkillSave, SkillImport, MemorySearch, MemorySave, MemoryEdit, ProfileEdit, HistoryRead, NoticesRead, WebSearch, WebFetch, WechatSendOwner,
+    KnowledgeSearch, KnowledgeRead, SkillSearch, SkillRead, SkillSave, SkillImport, MemorySearch, MemorySave, MemoryEdit, ProfileEdit, HistoryRead, NoticesRead, WebSearch, WebFetch, ChannelSendOwner,
     TaskMemorySearch, TaskMemoryTimeline, TaskMemoryStep,
     ScheduleTask,
     PhoneDataRead, PhoneDataWrite, SmsSend,
@@ -109,6 +109,11 @@ internal interface AgentTool : ToolInfo {
     val gateTarget: GateTarget? get() = null
     /** 自己不动界面,里面的动作一个个经执行入口回来(页面脚本):不过锁屏关卡,也不能作为只读调用。 */
     val composite: Boolean get() = false
+    /**
+     * 里面的动作各自经执行入口、各有时限(页面脚本、do_each、沙箱命令),或者里面是另一个完整的任务循环(子代理):
+     * 外层不再套单步动作总时限([com.wangzan101.mika.core.action.OriginPolicy.actionCapMs]),否则正常的长容器会被掐断。
+     */
+    val boundedInside: Boolean get() = composite
     /**
      * 能力那一组收着时也提供的入口(见 [ToolGroups]):收着时用短说明(prompts/entries/<工具名>.md),展开后换回全文。
      * 不是入口为 null。

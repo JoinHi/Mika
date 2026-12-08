@@ -324,7 +324,7 @@
         <item quantity="other">%1$d МБ</item>
     </plurals>
     <string name="settings_workspace_size_limit">Лимит на одно рабочее пространство</string>
-    <string name="settings_workspace_size_limit_sub">Место рабочей области для вложений чата и импорта файлов с устройства. По умолчанию 4 ГБ.</string>
+    <string name="settings_workspace_size_limit_sub">Место для каждой рабочей области; учитывается всё, что в неё сохраняется: файлы, созданные в песочнице, вложения чата, импорт файлов с устройства, изображения из мессенджеров и файлы, присланные с компьютера. По умолчанию 4 ГБ.</string>
     <plurals name="settings_workspace_size_limit_gb_n">
         <item quantity="one">%1$d ГБ</item>
         <item quantity="few">%1$d ГБ</item>

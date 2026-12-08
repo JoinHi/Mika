@@ -288,6 +288,7 @@
     <string name="models_group_members">成員</string>
     <string name="models_group_member_count">%1$d 個模型</string>
     <string name="models_group_no_members">還沒有成員。至少加入一個模型。</string>
+    <string name="models_group_all_members_added">可選的模型都已加入這個群組。</string>
     <string name="models_group_priority">優先順序 %1$d</string>
     <string name="models_group_up">上移</string>
     <string name="models_group_down">下移</string>

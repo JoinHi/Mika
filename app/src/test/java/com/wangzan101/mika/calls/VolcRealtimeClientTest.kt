@@ -514,6 +514,25 @@ class VolcRealtimeClientTest {
         }
     }
 
+    // 未结算的前一轮只拦紧接着结算的那一轮,不锁死整通会话(匿名的、带编号的都一样)
+    @Test fun anUnsettledEarlierTurnHoldsBackOnlyTheNextSettledTurn() = runBlocking {
+        for (identified in listOf(true, false)) {
+            val id = if (identified) ",\"item_id\":\"lost\"" else ""
+            val observed = observeFrames(listOf(
+                """{"type":"conversation.item.input_audio_transcription.started"$id}""",
+                """{"type":"conversation.item.input_audio_transcription.started","item_id":"a"}""",
+                """{"type":"conversation.item.input_audio_transcription.completed","item_id":"a","text":"第一句"}""",
+                """{"type":"conversation.item.input_audio_transcription.started","item_id":"b"}""",
+                """{"type":"conversation.item.input_audio_transcription.completed","item_id":"b","text":"第二句"}""",
+                """{"type":"conversation.item.input_audio_transcription.started"}""",
+                """{"type":"conversation.item.input_audio_transcription.completed","text":"第三句"}""",
+            ))
+            val finals = observed.filterIsInstance<VolcRealtimeEvent.UserTranscript>().filter { it.isFinal }
+            assertEquals(listOf("第一句", "第二句", "第三句"), finals.map { it.text })
+            assertEquals("identified=$identified", listOf(true, false, false), finals.map { it.hasUnresolvedPriorTurn })
+        }
+    }
+
     private suspend fun observeFrames(frames: List<String>): List<VolcRealtimeEvent> {
         var result = emptyList<VolcRealtimeEvent>()
         withServer { server, http ->

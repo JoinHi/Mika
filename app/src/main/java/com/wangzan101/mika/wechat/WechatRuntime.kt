@@ -8,7 +8,7 @@ import android.util.Log
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.R
-import com.wangzan101.mika.channel.ChannelRuntime
+import com.wangzan101.mika.channel.ChannelLinkRuntime
 import com.wangzan101.mika.channel.channelTaskGateway
 import com.wangzan101.mika.channel.startChannelService
 import com.wangzan101.mika.i18n.tr
@@ -39,95 +39,49 @@ import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
 
-sealed interface WechatConnectionState {
-    data object Off : WechatConnectionState
-    data object NeedsBinding : WechatConnectionState
-    data object Connecting : WechatConnectionState
-    data object Connected : WechatConnectionState
-    data class Failed(val message: String) : WechatConnectionState
-}
-
 /** 单账号、私聊文字和图片的微信运行时。监听存活由独立前台服务负责，任务仍只进 TaskService。 */
 class WechatRuntime(
-    private val context: Context,
+    context: Context,
     val store: WechatStore,
     client: OkHttpClient? = null,
-) : ChannelRuntime {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+) : ChannelLinkRuntime(context) {
     private val http = client ?: NetProxy.shared.client(OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS).writeTimeout(20, TimeUnit.SECONDS)
         .readTimeout(45, TimeUnit.SECONDS))
     private val api = WechatApi(http, BuildConfig.VERSION_NAME)
-    private val owners = MemoryOwnerIdentity()
-    private val app get() = context.applicationContext as MikaApp
-    private val gateway = channelTaskGateway(context, owners) { channel }
 
     override val channel = WechatChannel(store, api,
-        activeAsk = { threadId -> app.taskState.run(threadId)?.activeAsk },
-        imageFiles = androidWechatImages(context, api),
+        activeAsk = ::activeAsk,
+        imageFiles = androidWechatImages(context, api) { FeatureFlags.get(context).attachmentMaxBytes() },
         imageFailureText = { tr(R.string.wechat_image_receive_failed) },
-        reportImageFailure = ::reportImageFailure)
+        reportImageFailure = ::reportNotice)
 
-    private suspend fun reportImageFailure(peer: ChannelPeer, notice: Delivery.Notice) {
-        app.outbox.deliver(channel, peer, notice)
-    }
-    private var registration: AutoCloseable? = null
-    private var monitor: Job? = null
-    private val network = WechatNetwork(context) { restartMonitor() }
-    private val _state = MutableStateFlow<WechatConnectionState>(
-        if (store.account() == null) WechatConnectionState.NeedsBinding else WechatConnectionState.Off)
-    val state: StateFlow<WechatConnectionState> = _state.asStateFlow()
     val allowUnlock: StateFlow<Boolean> = store.allowUnlock
 
     override val service = WechatService::class.java
     override val remoteUnlock = true
+    override val titleRes = R.string.wechat_title
     override fun canUnlock(peer: ChannelPeer) = store.canUnlock(peer)
     fun acknowledge(messageId: String) = store.acknowledge(messageId)
 
-    @Synchronized override fun sync(): Boolean {
-        if (FeatureFlags.get(context).quitRequested()) return false
-        val account = store.account()
-        if (!store.enabled() || account == null) {
-            _state.value = WechatConnectionState.NeedsBinding.takeIf { account == null } ?: WechatConnectionState.Off
-            return false
-        }
-        if (registration == null) {
-            owners.bind(ChannelPeer(WechatChannel.ID, account.ownerId, ""))
-            registration = gateway.start(channel)
-        }
-        network.start()
-        if (monitor?.isActive != true) {
-            _state.value = WechatConnectionState.Connecting
-            monitor = scope.launch { monitorLoop() }
-        }
-        return true
-    }
+    override val tag = TAG
+    override fun isBound() = store.account() != null
+    override fun isEnabled() = store.enabled() && store.account() != null
+    override fun saveEnabled(enabled: Boolean) = store.setEnabled(enabled)
+    override fun ownerPeer() = store.account()?.let { ChannelPeer(WechatChannel.ID, it.ownerId, "") }
+    override fun clearBinding() = store.clear()
+    /** 微信要有主人最近一条消息留下的 context token 才能主动发。 */
+    override fun ownerDeliveryPeer() = store.boundOwnerPeer()
+    override fun isRevoked(e: Exception) = e is WechatHttpException && (e.httpCode == 401 || e.httpCode == 403)
 
-    @Synchronized override fun stop() {
-        monitor?.cancel()
-        monitor = null
-        registration?.close()
-        registration = null
-        network.stop()
-        // 凭证失效时已改成「需要重新绑定」;服务随后销毁再调到这里,别把它盖回「已关闭」
-        _state.value = if (store.account() == null || _state.value == WechatConnectionState.NeedsBinding)
-            WechatConnectionState.NeedsBinding else WechatConnectionState.Off
-    }
-
-    @Synchronized override fun ensureRunning() {
-        if (FeatureFlags.get(context).quitRequested() || !store.enabled() || store.account() == null) return
-        // 已经连着就别再拉一遍:回前台每次都会走到这里,别把已连接的状态打回「正在连接」
-        if (monitor?.isActive == true && registration != null) return
-        context.startChannelService(service) { _state.value = WechatConnectionState.Failed(it.message ?: it::class.simpleName.orEmpty()) }
+    override suspend fun runSession(connected: () -> Unit) {
+        channel.pollOnce()
+        connected()
     }
 
     override fun setEnabled(enabled: Boolean) {
         if (enabled) check(store.account() != null) { "Bind WeChat before enabling it" }
-        store.setEnabled(enabled)
-        if (enabled) ensureRunning() else {
-            context.stopService(Intent(context, WechatService::class.java))
-            stop()
-        }
+        super.setEnabled(enabled)
     }
 
     fun setUnlockAllowed(allowed: Boolean) = store.setUnlockAllowed(allowed)
@@ -156,69 +110,5 @@ class WechatRuntime(
         return null
     }
 
-    fun unbind() {
-        context.stopService(Intent(context, WechatService::class.java))
-        store.account()?.let { old -> owners.unbind(ChannelPeer(WechatChannel.ID, old.ownerId, "")) }
-        stop()
-        store.clear()
-        _state.value = WechatConnectionState.NeedsBinding
-    }
-
-    @Synchronized private fun restartMonitor() {
-        if (registration == null || !store.enabled()) return
-        monitor?.cancel()
-        monitor = scope.launch { monitorLoop() }
-    }
-
-    private suspend fun monitorLoop() {
-        var failures = 0
-        while (currentCoroutineContext().isActive && store.enabled()) {
-            try {
-                channel.pollOnce()
-                failures = 0
-                _state.value = WechatConnectionState.Connected
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: WechatHttpException) {
-                if (e.httpCode == 401 || e.httpCode == 403) {
-                    store.setEnabled(false)
-                    _state.value = WechatConnectionState.NeedsBinding
-                    context.stopService(Intent(context, WechatService::class.java))
-                    return
-                }
-                failures++
-                _state.value = WechatConnectionState.Failed(e.message.orEmpty())
-                delay(backoff(failures))
-            } catch (e: Exception) {
-                failures++
-                Log.w(TAG, "WeChat polling failed", e)
-                _state.value = WechatConnectionState.Failed(e.message ?: e::class.simpleName.orEmpty())
-                delay(backoff(failures))
-            }
-        }
-    }
-
-    private fun backoff(failures: Int) = min(30_000L, 1_000L * (1L shl (failures - 1).coerceAtMost(5)))
-
     companion object { private const val TAG = "MikaWechat" }
-}
-
-private class WechatNetwork(context: Context, private val changed: () -> Unit) {
-    private val manager = context.getSystemService(ConnectivityManager::class.java)
-    private var started = false
-    private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = changed()
-        override fun onLost(network: Network) = changed()
-    }
-
-    @Synchronized fun start() {
-        if (started) return
-        runCatching { manager.registerDefaultNetworkCallback(callback) }.onSuccess { started = true }
-    }
-
-    @Synchronized fun stop() {
-        if (!started) return
-        runCatching { manager.unregisterNetworkCallback(callback) }
-        started = false
-    }
 }

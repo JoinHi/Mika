@@ -85,6 +85,9 @@
     <string name="timeline_export_hint">Simpan penggunaan token tiap balasan model dan peristiwa pemadatan konteks sebagai JSONL.</string>
     <string name="timeline_exported">Catatan penggunaan disimpan</string>
     <string name="timeline_export_failed">Gagal mengekspor catatan penggunaan. Pastikan catatannya tersedia dan lokasi tujuan bisa ditulis.</string>
+    <string name="timeline_export_run">Ekspor catatan proses ini</string>
+    <string name="timeline_export_run_hint">Kemas langkah-langkah proses ini (data sensitif disamarkan), peringatan terbaru Mika, dan catatan crash ke dalam zip lalu bagikan. Tangkapan layar tidak disertakan.</string>
+    <string name="timeline_export_run_failed">Tidak dapat mengekspor catatan proses ini. Catatan mungkin sudah dihapus.</string>
     <string name="timeline_running">Berjalan</string>
     <string name="timeline_step_limit">Langkah</string>
     <string name="timeline_step_limit_value">%1$d / %2$d</string>

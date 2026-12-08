@@ -1,5 +1,6 @@
 package com.wangzan101.mika.task.ui
 
+import com.wangzan101.mika.i18n.ClockFormat
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -298,7 +299,7 @@ fun PlanEditorDialog(
                                         PickerTapTile(
                                             icon = MikaIcons.Clock,
                                             label = tr(R.string.plans_time),
-                                            value = PlanTimeFormat.formatTime(parsedFirst.toLocalTime(), use24Hour, locale),
+                                            value = ClockFormat.formatTime(parsedFirst.toLocalTime(), use24Hour, locale),
                                             tag = "plan-editor-first-time-pick",
                                             modifier = Modifier.weight(1f),
                                             onClick = { pickingTime = TimeTarget.FirstRun(parsedFirst.toLocalDate()) },
@@ -629,7 +630,7 @@ fun PlanEditorDialog(
                                 Column(Modifier.fillMaxWidth().padding(14.dp)) {
                                     upcomingRuns.firstOrNull()?.let { firstAtMs ->
                                         val firstZdt = Instant.ofEpochMilli(firstAtMs).atZone(pickerZone)
-                                        val friendly = "${PlanTimeFormat.formatFriendlyDate(firstZdt.toLocalDate(), todayInZone, tr(R.string.plans_today), tr(R.string.plans_tomorrow), locale)} · ${PlanTimeFormat.formatTime(firstZdt.toLocalTime(), use24Hour, locale)}"
+                                        val friendly = "${PlanTimeFormat.formatFriendlyDate(firstZdt.toLocalDate(), todayInZone, tr(R.string.plans_today), tr(R.string.plans_tomorrow), locale)} · ${ClockFormat.formatTime(firstZdt.toLocalTime(), use24Hour, locale)}"
                                         val rel = formatDuration(firstAtMs - nowMs, locale)
                                         Text(
                                             tr(R.string.plans_next_in, friendly, rel),
@@ -642,7 +643,7 @@ fun PlanEditorDialog(
                                     Text(tr(R.string.plans_preview), style = MikaType.Caption, color = MikaTheme.colors.ink3)
                                     upcomingRuns.forEachIndexed { index, at ->
                                         val zdt = Instant.ofEpochMilli(at).atZone(pickerZone)
-                                        val formatted = "${PlanTimeFormat.formatFriendlyDate(zdt.toLocalDate(), todayInZone, tr(R.string.plans_today), tr(R.string.plans_tomorrow), locale)} ${PlanTimeFormat.formatTime(zdt.toLocalTime(), use24Hour, locale)}"
+                                        val formatted = "${PlanTimeFormat.formatFriendlyDate(zdt.toLocalDate(), todayInZone, tr(R.string.plans_today), tr(R.string.plans_tomorrow), locale)} ${ClockFormat.formatTime(zdt.toLocalTime(), use24Hour, locale)}"
                                         Text(
                                             "${index + 1}  $formatted (${pickerZone.id})",
                                             Modifier.testTag("plan-editor-preview-$index"),

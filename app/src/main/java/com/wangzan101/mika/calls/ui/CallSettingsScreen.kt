@@ -99,7 +99,7 @@ fun CallSettingsScreen(runtime: CallRuntime, onInstructions: (() -> Unit)? = nul
                     runtime, onBack = { voiceProfilesOpen = false }, onOpenServices = onOpenVoiceCatalog,
                 )
                 2 -> CallVoiceProfilesScreen(runtime) { voiceProfilesOpen = false }
-                3 -> CallInstructionsScreen(runtime) { instructionsOpen = false }
+                3 -> CallInstructionsScreen(runtime.instructions) { instructionsOpen = false }
                 else -> workspaceState.SaveableStateProvider("call-workspace") {
                     CallSettingsWorkspace(runtime, taskDraft, onBack, onInstructions ?: { instructionsOpen = true },
                         { voiceProfilesOpen = true }, standalone, onHelperSetup, onAbout, updateAvailable, focusRequest, initialHistoryCallId,
@@ -237,7 +237,7 @@ private fun CallSettingsWorkspace(
     if (audioOpen) {
         BackHandler { audioOpen = false }
         CallAudioScreen(
-            config, state.audioDetail, canConfigure, canVerify = canConfigure && (ready || config.audioVerified),
+            config, state.audioDetail?.display(), canConfigure, canVerify = canConfigure && (ready || config.audioVerified),
             onMode = { mode -> scope.launch { save { it.copy(audioMode = mode) } } },
             onVerify = { verified -> perform { runtime.setAudioVerified(verified) } },
             onBack = { audioOpen = false },
@@ -336,7 +336,7 @@ private fun CallSettingsWorkspace(
                         idle && !(lastActionWasLockedDial && it.ok && state.lockedDialDetail != null)
                     }
                     if (tab == CallWorkspaceTab.Task && idle && pendingLockedDial == null && visibleFeedback == null) {
-                        state.lockedDialDetail?.let { FooterNote(it) }
+                        state.lockedDialDetail?.let { FooterNote(it.display()) }
                     }
                     if (tab != CallWorkspaceTab.Task) visibleFeedback?.let { CallFeedback(it) }
                     when (tab) {
@@ -466,7 +466,7 @@ private fun callTabColors() = if (MikaTheme.colors.isDark) com.wangzan101.mika.u
 
 @Composable
 internal fun CallFeedback(result: CallActionResult) {
-    FooterNote(result.message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    FooterNote(result.text.display(), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = if (result.ok) MikaTheme.colors.ink3 else MaterialTheme.colorScheme.error)
 }
 
@@ -600,7 +600,7 @@ internal fun CurrentCallCard(
                 }
             }
             feedback?.let {
-                Text(it.message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                Text(it.text.display(), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     color = if (it.ok) MikaTheme.colors.ink3 else MaterialTheme.colorScheme.error)
             }
@@ -799,7 +799,7 @@ private fun autoAnswerSummary(config: CallConfig, state: CallRuntimeState): Stri
         !state.manualReady -> R.string.calls_needs_setup
         else -> R.string.calls_auto_off_short
     })
-    CallAutoAnswerStage.BLOCKED -> state.autoAnswerBlockedReason ?: stringResource(R.string.calls_needs_setup)
+    CallAutoAnswerStage.BLOCKED -> state.autoAnswerBlockedReason?.display() ?: stringResource(R.string.calls_needs_setup)
     CallAutoAnswerStage.STANDBY -> stringResource(R.string.calls_auto_standby_short)
     CallAutoAnswerStage.BUSY -> stringResource(R.string.calls_auto_busy)
     CallAutoAnswerStage.PAUSED -> {

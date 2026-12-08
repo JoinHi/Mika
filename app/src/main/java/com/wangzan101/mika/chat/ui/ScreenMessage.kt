@@ -1,5 +1,6 @@
 package com.wangzan101.mika.chat.ui
 
+import com.wangzan101.mika.i18n.ClockFormat
 import com.wangzan101.mika.R
 import com.wangzan101.mika.core.miniapp.PageValues
 import com.wangzan101.mika.i18n.tr
@@ -50,9 +51,7 @@ import com.wangzan101.mika.ui.theme.MikaRadius
 import com.wangzan101.mika.ui.theme.MikaShapes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 /** 用户发来的屏幕在界面上的说法(对话页、卡片、截屏按钮共用)。 */
 object ScreenCopy {
@@ -62,9 +61,7 @@ object ScreenCopy {
     val REMOVE: String get() = tr(R.string.screen_remove)
     val SEND_SCREEN: String get() = tr(R.string.screen_send)
 
-    private val CLOCK = DateTimeFormatter.ofPattern("HH:mm")
-
-    fun clock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String = CLOCK.format(Instant.ofEpochMilli(at).atZone(zone))
+    fun clock(at: Long, zone: ZoneId = ZoneId.systemDefault()): String = ClockFormat.clock(at, zone)
 
     /** 截图下面那一行:「你此刻的屏幕 · 设置 · 19:42」。 */
     fun tag(screen: UserScreen): String = "$TAG · ${screen.app} · ${clock(screen.takenAt)}"

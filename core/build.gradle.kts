@@ -103,6 +103,7 @@ val chatgptSignInCheck by tasks.registering(JavaExec::class) {
 // 只改 app 或文档时 core 的其余测试保持 UP-TO-DATE,不必整套重跑。test 依赖它,./gradlew :core:test 照样全跑。
 val repoTestClasses = listOf(
     "**/core/DocsConsistencyTest*",
+    "**/core/RepoRulesTest*",
     "**/docs/ReadmeSectionsTest*",
     "**/docs/ReadmeTranslationsTest*",
     "**/capability/PackageDependencyTest*",
@@ -126,6 +127,13 @@ val repoTest by tasks.registering(Test::class) {
     inputs.files(rootProject.file("README.md"), rootProject.file("tools/sandbox/README.md")).withPropertyName("docsFiles")
     inputs.dir(rootProject.file("docs")).withPropertyName("docsDir")
     inputs.dir(rootProject.file("app/src")).withPropertyName("appSources")
+    // RepoRulesTest 还读 core 源码、app 的命名空间、第三方署名、配套程序与工具目录,以及受 git 管的文件清单
+    inputs.dir(file("src/main/kotlin")).withPropertyName("coreSources")
+    inputs.file(rootProject.file("app/build.gradle.kts")).withPropertyName("appBuildScript")
+    inputs.dir(rootProject.file("licenses")).withPropertyName("licenses")
+    inputs.files(fileTree(rootProject.projectDir) { include("companions/**", "tools/**", "plugins/**"); exclude("**/build/**", "**/node_modules/**", "**/__pycache__/**") })
+        .withPropertyName("otherSources")
+    rootProject.file(".git/index").takeIf { it.isFile }?.let { inputs.file(it).withPropertyName("gitIndex") }
     // updateReadme 先改写 README,同一次构建里测试要读改写后的
     mustRunAfter(updateReadme)
 }

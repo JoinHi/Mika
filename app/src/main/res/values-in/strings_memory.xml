@@ -37,7 +37,7 @@
     <string name="pin">Sematkan</string>
     <string name="memory_clear_q">Hapus semuanya?</string>
     <string name="memory_clear_sure">Yakin ingin menghapus?</string>
-    <string name="memory_clear_body">Semua memori, keterampilan yang dipelajari, dan draf akan dihapus.</string>
+    <string name="memory_clear_body">Semua memori, isi “Tentang Anda”, tugas sebelumnya, keterampilan yang dipelajari, pengetahuan aplikasi, dan draf akan dihapus.</string>
     <string name="memory_clear_final">Tindakan ini tidak bisa dibatalkan.</string>
     <string name="memory_pinned_prefix">"Disematkan · "</string>
     <string name="memory_was">Sebelumnya: %1$s</string>
@@ -45,6 +45,7 @@
     <string name="memory_keywords">Kata kunci (pisahkan dengan spasi)</string>
     <string name="memory_sensitive">Saya tidak mengingat informasi semacam ini</string>
     <string name="memory_too_long">Memori harus 1 sampai 200 karakter</string>
+    <string name="memory_length">%1$d / %2$d karakter</string>
     <string name="memory_full">Memori penuh; hapus beberapa dulu</string>
     <string name="memory_unavailable">Memori tidak bisa dibaca saat ini; coba lagi nanti</string>
     <string name="memory_not_changed">Gagal mengubahnya</string>

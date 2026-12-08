@@ -111,6 +111,7 @@ class AndroidSelfCheck(context: Context, private val status: () -> SystemStatus)
             appVersion = BuildConfig.VERSION_NAME, appBuild = BuildConfig.GIT_HASH,
             developerOptionsPage = !devPageMissing,
             phoneControlUnavailable = PhoneSetupFlow.unavailable(devPageMissing, wirelessMissing, st.builtinShell, st.helperRestart),
+            rom = com.wangzan101.mika.device.DeviceProfiles.current.rom,
         )
     }
 

@@ -34,7 +34,18 @@ data class DiagnosticsSnapshot(
     val update: Update,
     /** 语音转文字:选了什么、手机自带识别的情况;旧的调用处不给就不写这一段。 */
     val speech: Speech? = null,
+    /** 最近的崩溃记录(Mika 自己记的和系统记下的退出),新的在前。 */
+    val crashes: List<Crash> = emptyList(),
+    /** 这次进程起来时是不是因为连着崩跳过了自动拉起。 */
+    val crashLoop: Boolean = false,
+    /** 环形日志里最近的警告和错误(旧的在前)。 */
+    val recentLog: List<String> = emptyList(),
+    /** 这个进程的冷启动耗时(主线程上各步);旧的调用处不给就不写这一段。 */
+    val startup: com.wangzan101.mika.diag.StartupReport? = null,
 ) {
+    /** 一次崩溃:时间、类别(crash、anr、native、lowmemory)、哪个进程、一行标题(异常类名和消息)。 */
+    data class Crash(val atMs: Long, val kind: String, val process: String, val headline: String)
+
     data class App(val versionName: String, val build: String, val installer: String?, val language: String)
 
     data class Device(
@@ -45,6 +56,8 @@ data class DiagnosticsSnapshot(
         val abis: List<String>,
         /** 沙箱(运行环境)的状态:不支持时写原因。 */
         val sandbox: String,
+        /** 系统皮肤与版本,见 [com.wangzan101.mika.core.device.DeviceProfile.rom]。 */
+        val rom: String? = null,
     )
 
     data class Phone(
@@ -146,6 +159,7 @@ object Diagnostics {
         val d = s.device
         line("model", if (d.model.startsWith(d.manufacturer, ignoreCase = true)) d.model else "${d.manufacturer} ${d.model}")
         line("android", "${d.androidRelease} (SDK ${d.sdk})")
+        d.rom?.let { line("rom", it) }
         line("abi", d.abis.joinToString(", ").ifEmpty { "unknown" })
         line("arm64 sandbox", if ("arm64-v8a" in d.abis) "supported (${d.sandbox})" else "not supported (${d.sandbox})")
 
@@ -207,6 +221,25 @@ object Diagnostics {
                     ", ${run.steps} steps" + (run.model?.takeIf { it.isNotBlank() }?.let { ", $it" } ?: ""),
             )
         }
+
+        section("Crashes")
+        line("crash loop on start", if (s.crashLoop) "yes, background auto start skipped" else "no")
+        if (s.crashes.isEmpty()) appendLine("none recorded")
+        s.crashes.forEach { c ->
+            appendLine("- ${ago(s.generatedAtMs - c.atMs)}: ${c.kind}" + (c.process.takeIf { it.isNotBlank() }?.let { " [$it]" }.orEmpty()) +
+                c.headline.takeIf { it.isNotBlank() }?.let { " — ${it.take(MAX_ERROR)}" }.orEmpty())
+        }
+
+        s.startup?.let { st ->
+            section("Cold start")
+            line("onCreate", "${st.onCreateMs} ms")
+            st.sinceProcessStartMs?.let { line("since process start", "$it ms") }
+            line("slowest steps", st.slowest().joinToString { "${it.name} ${it.ms} ms" }.ifEmpty { "none" })
+        }
+
+        section("Recent warnings")
+        if (s.recentLog.isEmpty()) appendLine("none")
+        s.recentLog.forEach { appendLine(it.take(MAX_LOG_LINE)) }
 
         section("Update")
         line("last check", s.update.status)
@@ -325,6 +358,7 @@ object Diagnostics {
     }
 
     private const val MAX_ERROR = 200
+    private const val MAX_LOG_LINE = 600
 
     private val IP = Regex("""\b\d{1,3}(\.\d{1,3}){3}\b(:\d{1,5})?""")
     /** 完整写法(至少五段)或带「::」的缩写;时间里的 12:30:05 不算。 */

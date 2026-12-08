@@ -1172,4 +1172,40 @@ class ConversationStoreTest {
         assertFalse(stored.edited)
         assertEquals(listOf("v1"), stored.editHistory)
     }
+
+    // 列表读进程内摘要表:首次全量扫一次,之后各种写入就地更新,不再重读对话文件
+    @Test fun listReadsSummaryTableAndWritesUpdateItInPlace() {
+        val dir = tmp.newFolder()
+        var reads = 0
+        val s = ConversationStore(dir, readConversation = { reads++; it.readText() })
+        s.append("a", Turn("查天气", "晴", "succeeded"))
+        s.append("b", Turn("订票", "好了", "succeeded"))
+        s.setDeskParent("child", "a")
+        s.append("child", Turn("子任务", "好", "succeeded"))
+        assertEquals(setOf("a", "b"), s.list().map { it.id }.toSet())
+        val loaded = reads
+
+        s.rename("a", "天气")
+        s.setPinned("b", true, at = 5)
+        s.setArchived("b", true, at = 6)
+        s.setProject("a", "p1")
+        s.setSettings("a", ConversationSettings(ModelChoice.Model("cfg")))
+        s.append("c", Turn("新对话", "好", "succeeded"))
+        val listed = s.list(includeArchived = true).associateBy { it.id }
+        assertEquals(loaded, reads)
+        assertEquals("天气", listed.getValue("a").title)
+        assertEquals("p1", listed.getValue("a").projectId)
+        assertEquals(5L, listed.getValue("b").pinnedAt)
+        assertEquals(6L, listed.getValue("b").archivedAt)
+        assertEquals("c", s.list().first().id)
+        assertFalse(s.list().any { it.id == "b" })
+        assertEquals(listOf("child"), s.deskChildren("a"))
+        assertEquals(setOf("cfg"), s.referencedModelConfigIds())
+
+        s.delete("a")
+        assertEquals(setOf("b", "c", "child"), s.list(includeArchived = true).map { it.id }.toSet())
+        assertTrue(s.referencedModelConfigIds().isEmpty())
+        // 新开的实例从盘上扫出同一份
+        assertEquals(s.list(includeArchived = true), ConversationStore(dir).list(includeArchived = true))
+    }
 }

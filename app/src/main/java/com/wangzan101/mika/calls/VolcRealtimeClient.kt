@@ -176,6 +176,7 @@ class VolcRealtimeSession internal constructor(
     private var userText = StringBuilder()
     private var userTextTruncated = false
     private var userTurnActive = false
+    /** An anonymous turn was displaced before its final; settled once the turn after it settles. */
     private var unresolvedAnonymousTurn = false
     private class UserItemState {
         val text = StringBuilder()
@@ -183,6 +184,9 @@ class VolcRealtimeSession internal constructor(
         var started = false
         var ended = false
         var finalEmitted = false
+        /** A later turn already settled; this one no longer holds back authorization. */
+        var superseded = false
+        val pending get() = !ended && !superseded && (started || text.isNotBlank())
     }
     private val userItems = LinkedHashMap<String, UserItemState>()
     private var audioActive = false
@@ -473,9 +477,18 @@ class VolcRealtimeSession internal constructor(
                 val item = itemId?.let(::userItem)
                 if (item?.ended == true || item?.started == true) return
                 item?.started = true
-                // An anonymous partial cannot be recovered by item identity once replaced.
-                // Keep that uncertainty for the session instead of silently dropping a restriction.
                 if (currentUserItem == null && userTurnActive) {
+                    if (openAi && item != null) {
+                        // OpenAI dialect: speech_started (often without item_id) and the transcription start
+                        // are two starts of the same turn; the identified one just names it (like committed).
+                        item.text.append(userText)
+                        item.truncated = userTextTruncated
+                        currentUserItem = itemId
+                        userText = item.text
+                        return
+                    }
+                    // An anonymous partial cannot be recovered by item identity once replaced. It holds back
+                    // authorization until the turn after it settles (see settlePriorTurns), not for the session.
                     unresolvedAnonymousTurn = true
                 }
                 currentUserItem = itemId
@@ -535,7 +548,7 @@ class VolcRealtimeSession internal constructor(
                         else !hasFinalText && !(item?.truncated ?: userTextTruncated),
                     isCurrentTurn = isCurrent,
                     hasUnresolvedPriorTurn = unresolvedAnonymousTurn || userItems.any { (id, prior) ->
-                        id != (itemId ?: currentUserItem) && !prior.ended && (prior.started || prior.text.isNotBlank())
+                        id != (itemId ?: currentUserItem) && prior.pending
                     },
                 ))
                 (item ?: currentUserItem?.let(userItems::get))?.let {
@@ -544,6 +557,7 @@ class VolcRealtimeSession internal constructor(
                     it.text.clear()
                 }
                 if (isCurrent) {
+                    settlePriorTurns()
                     finishCurrentUser()
                     publish(VolcRealtimeEvent.UserSpeechEnded)
                     if (transcript.isBlank()) publish(VolcRealtimeEvent.UserTranscriptionEmpty)
@@ -555,6 +569,7 @@ class VolcRealtimeSession internal constructor(
                 if (item?.ended == true) return
                 (item ?: currentUserItem?.let(userItems::get))?.let { it.ended = true }
                 if (itemId == null || itemId == currentUserItem) {
+                    settlePriorTurns()
                     finishCurrentUser()
                     publish(VolcRealtimeEvent.UserSpeechEnded)
                     publish(VolcRealtimeEvent.UserTranscriptionFailed)
@@ -730,10 +745,20 @@ class VolcRealtimeSession internal constructor(
         if (userItems.size >= MAX_TRACKED_USER_ITEMS) {
             val oldest = userItems.keys.firstOrNull { it != currentUserItem } ?: userItems.keys.first()
             userItems.remove(oldest)?.let { evicted ->
-                if (!evicted.ended && (evicted.started || evicted.text.isNotBlank())) unresolvedAnonymousTurn = true
+                if (evicted.pending) unresolvedAnonymousTurn = true
             }
         }
         return UserItemState().also { userItems[id] = it }
+    }
+
+    /**
+     * The current turn settled (final or failure): earlier turns still without a final have held back this
+     * one turn already; from now on they are history (a late final arrives as not-current), so they stop
+     * blocking later turns. Unsettled-prior is judged per turn, never latched for the whole session.
+     */
+    private fun settlePriorTurns() {
+        unresolvedAnonymousTurn = false
+        for (item in userItems.values) if (!item.ended) item.superseded = true
     }
 
     private fun finishCurrentUser() {

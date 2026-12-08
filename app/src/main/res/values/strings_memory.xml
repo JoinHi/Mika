@@ -37,7 +37,7 @@
     <string name="pin">Pin</string>
     <string name="memory_clear_q">Clear everything?</string>
     <string name="memory_clear_sure">Really clear?</string>
-    <string name="memory_clear_body">All memory, learned skills and drafts will be deleted.</string>
+    <string name="memory_clear_body">All memory, everything in “About you”, past tasks, learned skills, app knowledge and drafts will be deleted.</string>
     <string name="memory_clear_final">This can’t be undone.</string>
     <string name="memory_pinned_prefix">"Pinned · "</string>
     <string name="memory_was">Was: %1$s</string>
@@ -45,6 +45,7 @@
     <string name="memory_keywords">Keywords (separated by spaces)</string>
     <string name="memory_sensitive">I don’t remember this kind of information</string>
     <string name="memory_too_long">A memory must be 1 to 200 characters</string>
+    <string name="memory_length">%1$d / %2$d characters</string>
     <string name="memory_full">Memory is full; delete a few first</string>
     <string name="memory_unavailable">Memory can’t be read right now; try again later</string>
     <string name="memory_not_changed">Couldn’t change it</string>

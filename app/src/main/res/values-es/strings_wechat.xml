@@ -34,7 +34,6 @@
     <string name="wechat_allow_unlock">Permitir que las tareas de WeChat activen y desbloqueen el teléfono</string>
     <string name="wechat_allow_unlock_sub">Solo las tareas del chat privado de tu propia cuenta de WeChat vinculada pueden intentar activar y desbloquear este teléfono.</string>
     <string name="wechat_allow_unlock_foot">Desactivado de forma predeterminada; al volver a vincular la cuenta, se desactiva. Primero activa «%3$s» en «%1$s › %2$s» y guarda en este teléfono el PIN o la contraseña de bloqueo de pantalla, si utilizas alguno. Este interruptor no cambia ese permiso ni usa credenciales enviadas por WeChat.</string>
-    <string name="wechat_unlock_failed">La tarea de WeChat no pudo activar o desbloquear el teléfono. Desbloquéalo manualmente o comprueba el permiso de activación y desbloqueo en los ajustes de WeChat de Mika, además del permiso de desbloqueo remoto y las credenciales guardadas en Ajustes › Avanzado › Conectar un ordenador.</string>
     <string name="wechat_bound_account">Cuenta vinculada</string>
     <string name="wechat_current_account">Usuario actual de WeChat</string>
     <string name="wechat_message_scope">Alcance de los mensajes</string>

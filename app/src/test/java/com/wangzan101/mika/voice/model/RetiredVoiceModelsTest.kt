@@ -3,7 +3,9 @@ package com.wangzan101.mika.voice.model
 import com.wangzan101.mika.calls.OpenAiCallProtocol
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class RetiredVoiceModelsTest {
     private val openAi = RetiredVoiceModels.OPENAI_HOST
@@ -57,7 +59,7 @@ class RetiredVoiceModelsTest {
         store.markVerification(oldRt, VoiceVerification.Verified)
 
         val bases = mapOf("p1" to "https://api.openai.com/v1", "p2" to "https://relay.example.com/v1")
-        store.retireModels(bases::get)
+        store.retireModels(bases::get, today = BEFORE_SHUTDOWN)
 
         val ids = store.state.value.models.map { it.serviceId to it.id }
         assertEquals(listOf(
@@ -75,5 +77,49 @@ class RetiredVoiceModelsTest {
         assertEquals(VoiceVerification.Verified, store.verification(newRt))
         // 存下来了:重新打开还是新 id
         assertEquals(ids, VoiceCatalogStore(backend).state.value.models.map { it.serviceId to it.id })
+    }
+
+    @Test
+    fun `shut-down tts without a replacement leaves the catalog on its date and read-aloud falls back to system`() {
+        val backend = object : VoiceCatalogBackend {
+            var value: String? = null
+            override fun read() = value
+            override fun write(value: String): Boolean { this.value = value; return true }
+        }
+        val store = VoiceCatalogStore(backend)
+        store.upsertService(VoiceService("openai", "OpenAI", VoiceAccount.VoiceOwned("preset:openai")))
+        store.upsertService(VoiceService("provider:p2", "Relay", VoiceAccount.ExistingProvider("p2")))
+        val openAiTts = TtsBinding(TtsProtocol.OpenAiSpeech, "https://api.openai.com/v1")
+        store.upsertModel(VoiceModel("openai", "gpt-4o-mini-tts", "gpt-4o-mini-tts", tts = openAiTts))
+        store.upsertModel(VoiceModel("openai", "tts-1", "tts-1", tts = openAiTts))
+        store.upsertModel(VoiceModel("provider:p2", "tts-1", "tts-1", tts = TtsBinding(TtsProtocol.OpenAiSpeech)))
+        val picked = VoiceModelRef("openai", "gpt-4o-mini-tts", VoiceCapability.TTS)
+        store.setTtsSelection(picked)
+        val bases = mapOf("p2" to "https://relay.example.com/v1")
+
+        // 下线日之前什么都不动
+        store.retireModels(bases::get, today = BEFORE_SHUTDOWN)
+        assertEquals(picked, store.state.value.selections.tts)
+        assertEquals(3, store.state.value.models.size)
+
+        store.retireModels(bases::get, today = LocalDate.of(2027, 1, 6))
+        val state = store.state.value
+        // 只去掉 OpenAI 主机上的;中转站上同名模型照常
+        assertEquals(listOf("provider:p2" to "tts-1"), state.models.map { it.serviceId to it.id })
+        assertEquals(TtsSelectionController.SYSTEM_TTS_REF, state.selections.tts)
+        assertEquals(listOf("gpt-4o-mini-tts", "tts-1"), state.shutDownNotice)
+        store.clearShutDownNotice()
+        assertTrue(VoiceCatalogStore(backend).state.value.shutDownNotice.isEmpty())
+    }
+
+    @Test
+    fun `presets and chat-account offers stop offering shut-down tts`() {
+        assertEquals(listOf("gpt-4o-mini-tts", "tts-1"),
+            RetiredVoiceModels.available(openAi, VoiceCapability.TTS, VoiceVendors.OPENAI_TTS, BEFORE_SHUTDOWN))
+        assertTrue(RetiredVoiceModels.available(openAi, VoiceCapability.TTS, VoiceVendors.OPENAI_TTS, LocalDate.of(2027, 2, 1)).isEmpty())
+    }
+
+    private companion object {
+        val BEFORE_SHUTDOWN: LocalDate = LocalDate.of(2026, 12, 7)
     }
 }

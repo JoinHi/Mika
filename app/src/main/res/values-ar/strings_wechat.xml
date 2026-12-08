@@ -34,7 +34,6 @@
     <string name="wechat_allow_unlock">السماح لمهام WeChat بإيقاظ الهاتف وإلغاء قفله</string>
     <string name="wechat_allow_unlock_sub">يمكن فقط للمهام الواردة في المحادثة الخاصة لحسابك المرتبط على WeChat محاولة إيقاظ هذا الهاتف وإلغاء قفله.</string>
     <string name="wechat_allow_unlock_foot">معطّل افتراضيًا، ويُعطّل عند إعادة ربط الحساب. فعّل أولًا «%3$s» في «%1$s › %2$s»، واحفظ على هذا الهاتف رمز PIN أو كلمة مرور قفل الشاشة إن كنت تستخدم أحدهما. هذا الخيار لا يغيّر ذلك الإذن ولا يستخدم بيانات القفل المُرسلة عبر WeChat.</string>
-    <string name="wechat_unlock_failed">تعذّر على مهمة WeChat إيقاظ الهاتف أو إلغاء قفله. ألغِ القفل يدويًا، أو تحقّق من إذن الإيقاظ وإلغاء القفل في إعدادات WeChat داخل Mika، ومن إذن إلغاء القفل عن بُعد وبيانات القفل المحفوظة في الإعدادات › متقدم › توصيل كمبيوتر.</string>
     <string name="wechat_bound_account">الحساب المرتبط</string>
     <string name="wechat_current_account">مستخدم WeChat الحالي</string>
     <string name="wechat_message_scope">نطاق الرسائل</string>

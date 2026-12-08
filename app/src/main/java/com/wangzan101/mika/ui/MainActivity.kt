@@ -352,6 +352,8 @@ class MainActivity : ComponentActivity() {
         (application as MikaApp).mcp.ensureRunning()
         // 远程渠道的保活服务同理:Android 12+ 后台拉不起来,回到前台一并补上
         (application as MikaApp).channels.ensureRunning()
+        // 启动时因为连着崩跳过的主动能力,用户亲手打开后补上
+        (application as MikaApp).resumeSkippedAutoStart()
     }
 
     override fun onResume() {

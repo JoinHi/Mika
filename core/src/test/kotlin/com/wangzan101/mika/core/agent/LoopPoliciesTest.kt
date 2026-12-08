@@ -194,6 +194,8 @@ class LoopPoliciesTest {
         assertEquals(1000L, fixed.delayFor(ModelError.RateLimited(null), 0))
         assertEquals(1000L, fixed.delayFor(ModelError.StreamCut(), 0))
         assertEquals("stream_cut", RetryPolicy.label(ModelError.StreamCut()))
+        // 流里的坏帧/空流和断流同一类:重试;非流式的格式不对是确定性的,不重试(下面 BadResponse())
+        assertEquals(1000L, fixed.delayFor(ModelError.BadResponse("坏帧", inStream = true), 0))
         for (e in listOf(ModelError.Server(400), ModelError.Server(404), ModelError.Auth(), ModelError.QuotaExceeded(),
             ModelError.ModelNotFound(), ModelError.ContentRefused(), ModelError.BadResponse(), ModelError.ContextTooLong(), IllegalStateException())) {
             assertNull("$e", fixed.delayFor(e, 0))

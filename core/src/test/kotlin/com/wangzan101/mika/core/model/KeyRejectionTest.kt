@@ -21,6 +21,24 @@ class KeyRejectionTest {
         assertNull(keyRejectionOf(IllegalArgumentException("bad")))
     }
 
+    /**
+     * 「这把密钥被拒」只有一处判定:鉴权失败耗尽;限流、额度/余额用完、这个模型额度为零(都按账号算)冷却;
+     * 403 没开通这个模型只在这次请求里换 Key、不记账;模型不存在、参数不对、服务端故障都不换 Key。包在别的异常里也认得出。
+     */
+    @Test fun `key rejection is judged in one place for every rotation path`() {
+        assertEquals(KeyRejection(401, null), keyRejectionOf(ModelError.Auth()))
+        assertEquals(KeyRejection(429, 5_000L), keyRejectionOf(ModelError.RateLimited(5_000L)))
+        assertEquals(KeyRejection(429, null), keyRejectionOf(ModelError.QuotaExceeded()))
+        assertEquals(KeyRejection(429, null), keyRejectionOf(ModelError.ModelNotAvailable("m", status = 429)))
+        assertEquals(KeyRejection(403, null, record = false), keyRejectionOf(ModelError.ModelNotAvailable("m", status = 403)))
+        assertEquals(KeyRejection(429, null), keyRejectionOf(IllegalStateException("wrapped", ModelError.QuotaExceeded())))
+        assertNull(keyRejectionOf(ModelError.ModelNotAvailable("m")))
+        assertNull(keyRejectionOf(ModelError.ModelNotAvailable("m", status = 404)))
+        assertNull(keyRejectionOf(ModelError.ModelNotFound("m")))
+        assertNull(keyRejectionOf(ModelError.Server(400)))
+        assertNull(keyRejectionOf(ModelError.Server(500)))
+    }
+
     @Test fun `each key is tried at most once and the rejection is reported with its status`() = runTest {
         val pool = ArrayDeque(listOf("k1", "k2", "k1", "k2"))
         val reported = mutableListOf<Triple<String, Long?, Int>>()

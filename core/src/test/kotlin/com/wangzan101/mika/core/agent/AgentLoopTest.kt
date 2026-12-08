@@ -122,6 +122,31 @@ class AgentLoopTest {
         assertTrue(events.filterIsInstance<RunEvent.State>().any { it.name == "intent_gate" && it.detail == "Discuss" })
     }
 
+    // 判成讨论、第一次回复里已有话:去掉调用直接用这段话回答,不再问一次主模型
+    @Test fun discussionReusesTextOfTheFirstReply() = runTest {
+        val first = ModelReply(listOf(Part.Text("可以，流程是先导出再发布。"), Part.ToolCall("c1", "phone_list_apps", "{}")), StopReason.ToolUse, null)
+        val main = FakeModel(first, finish("不该被问到"))
+        val judge = FakeModel(finish("DISCUSS"))
+        val events = mutableListOf<RunEvent>()
+        val agent = AgentLoop(main, toolDispatcher(FakeScreen()), "BASE", intentJudge = judge,
+            sink = object : RunSink { override fun event(e: RunEvent) { events += e } })
+        val end = agent.run("以后可以帮我把内容同步到公众号并发送，对吧？")
+        assertEquals("可以，流程是先导出再发布。", (end as TaskState.Succeeded).answer)
+        assertEquals(1, main.requests.size)
+        assertTrue(events.none { it is RunEvent.ToolResult })
+        assertFalse(agent.handsOn)
+    }
+
+    // 动过手才算 handsOn:只查记忆不算,调了手机工具算
+    @Test fun handsOnOnlyAfterANonLookupTool() = runTest {
+        val looked = AgentLoop(FakeModel(tools(call("memory_search", """{"query":"外卖"}""")), finish("没记过")), toolDispatcher(FakeScreen()), "BASE")
+        looked.run("我记过外卖偏好吗")
+        assertFalse(looked.handsOn)
+        val acted = AgentLoop(FakeModel(tools(call("phone_list_apps")), finish("好了")), toolDispatcher(FakeScreen()), "BASE")
+        acted.run("看看装了什么")
+        assertTrue(acted.handsOn)
+    }
+
     // 判成讨论时提议的调用没有执行:重问时说清这一点,回答里不能说「我来记」「已经发了」这种没发生的事(真机上「午饭花了 32 块」只回了「我来把这笔记到…」)
     @Test fun discussionReAskSaysTheProposedActionWasNotCarriedOut() = runTest {
         val main = FakeModel(tools(call("phone_list_apps")), finish("要我记下来吗？"))
@@ -506,8 +531,8 @@ class AgentLoopTest {
 
     @Test fun unexpectedModelExceptionFails() = runTest {
         val l = loop(FakeModel(IllegalStateException("boom")))
-        assertEquals(TaskState.Failed("模型调用异常:boom", FailKind.Model), l.run("t"))
-        assertEquals(TaskState.Failed("模型调用异常:boom", FailKind.Model), l.state.value)
+        assertEquals(TaskState.Failed("模型调用异常:boom", FailKind.Model, FailureCode.ModelException("boom")), l.run("t"))
+        assertEquals(TaskState.Failed("模型调用异常:boom", FailKind.Model, FailureCode.ModelException("boom")), l.state.value)
     }
 
     @Test fun rateLimitWaitIsCapped() = runTest {

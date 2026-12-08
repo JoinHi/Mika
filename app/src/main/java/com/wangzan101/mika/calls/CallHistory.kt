@@ -62,7 +62,12 @@ data class CallRecord(
     val summaryStatus: SummaryStatus = SummaryStatus.NOT_REQUESTED,
     /** 通话音频中途断了(桥接失败),见 [CallAudioConflicts.oneWay]。 */
     val audioFailed: Boolean = false,
+    /** 结局的码和参数,界面按它取当前语言;旧记录没有,只有中文 [result]。 */
+    val resultText: CallText? = null,
 ) {
+    /** 给用户看的结局:新记录按码取当前语言,旧记录认得的中文换成码,其余原样。 */
+    fun resultDisplay(): String = (resultText ?: CallText.legacy(result)).display()
+
     override fun toString(): String = "CallRecord(direction=$direction, result=$result)"
 }
 

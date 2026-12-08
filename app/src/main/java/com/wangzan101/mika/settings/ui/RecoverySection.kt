@@ -1,5 +1,6 @@
 package com.wangzan101.mika.settings.ui
 
+import com.wangzan101.mika.i18n.ClockFormat
 import com.wangzan101.mika.R
 import com.wangzan101.mika.i18n.tr
 import androidx.annotation.StringRes
@@ -29,9 +30,7 @@ import com.wangzan101.mika.core.device.shell.RestoreOutcome
 import com.wangzan101.mika.cap.phone.PhoneServices
 import com.wangzan101.mika.cap.phone.setup.ShellGrantHints
 import kotlinx.coroutines.launch
-import java.time.Instant
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import com.wangzan101.mika.ui.components.GroupCard
 import com.wangzan101.mika.ui.components.ListRow
 import com.wangzan101.mika.ui.components.RowChevron
@@ -116,9 +115,7 @@ object RecoveryCopy {
 
     /** 「替我打开无障碍」下面,上次自动重启无障碍服务成功的时间;没成功时不说,界面顶上的提示照旧给手动处理的办法。 */
     fun restarted(o: RepairOutcome?, zone: ZoneId = ZoneId.systemDefault()): String? =
-        o?.takeIf { it.restarted }?.let { tr(R.string.rec_restarted_at, HH_MM.format(Instant.ofEpochMilli(it.atMillis).atZone(zone))) }
-
-    private val HH_MM = DateTimeFormatter.ofPattern("HH:mm")
+        o?.takeIf { it.restarted }?.let { tr(R.string.rec_restarted_at, ClockFormat.clock(it.atMillis, zone)) }
 
     /** 「替我打开无障碍」下面,上次自动重启无障碍服务时写系统设置失败的原因和去哪里改;成功了或只是没连上时不说。 */
     fun restartFailed(o: RepairOutcome?, @StringRes hint: Int = ShellGrantHints.hintFor()): String? =

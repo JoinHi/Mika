@@ -300,7 +300,7 @@
         <item quantity="other">%1$d MB</item>
     </plurals>
     <string name="settings_workspace_size_limit">워크스페이스별 제한</string>
-    <string name="settings_workspace_size_limit_sub">채팅 첨부와 기기 파일 가져오기가 쓸 수 있는 워크스페이스 용량이에요. 기본값은 4 GB.</string>
+    <string name="settings_workspace_size_limit_sub">워크스페이스마다 쓸 수 있는 용량이에요. 저장되는 모든 것이 포함돼요: 샌드박스에서 만든 파일, 채팅 첨부, 기기 파일 가져오기, 채팅 앱에서 받은 이미지, 컴퓨터에서 보낸 파일. 기본값은 4 GB.</string>
     <plurals name="settings_workspace_size_limit_gb_n">
         <item quantity="other">%1$d GB</item>
     </plurals>

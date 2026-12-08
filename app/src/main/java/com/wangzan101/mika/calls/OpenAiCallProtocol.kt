@@ -27,8 +27,8 @@ internal object OpenAiCallProtocol {
      */
     fun url(endpoint: String, model: String): okhttp3.HttpUrl {
         val base = endpoint.trim().ifEmpty { ENDPOINT }
-        require(base.startsWith("wss://")) { "接口地址必须是有效的 wss 地址" }
-        val parsed = requireNotNull(("https://" + base.removePrefix("wss://")).toHttpUrlOrNull()) { "接口地址必须是有效的 wss 地址" }
+        requireCall(base.startsWith("wss://")) { CallMsg.ENDPOINT_INVALID() }
+        val parsed = (("https://" + base.removePrefix("wss://")).toHttpUrlOrNull() ?: throw CallInvalid(CallMsg.ENDPOINT_INVALID()))
         return if (parsed.queryParameter("model") != null) parsed
         else parsed.newBuilder()
             .addQueryParameter("model", RetiredVoiceModels.current(parsed.host, VoiceCapability.REALTIME, model)).build()

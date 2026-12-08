@@ -87,7 +87,7 @@
     <string name="tool_mika_login_site">请你登录网站</string>
     <string name="tool_mika_confirm_login">核对登录</string>
     <string name="tool_mika_favorites">常用网站</string>
-    <string name="tool_wechat_owner">发送到我的微信</string>
+    <string name="tool_channel_owner">发送到我的渠道</string>
     <string name="tool_phone_data_read">读取手机数据</string>
     <string name="tool_phone_data_write">修改手机数据</string>
     <string name="tool_sms_send">发送短信</string>

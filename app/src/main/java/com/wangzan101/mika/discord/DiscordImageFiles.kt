@@ -1,32 +1,22 @@
 package com.wangzan101.mika.discord
 
 import android.content.Context
-import android.net.Uri
-import com.wangzan101.mika.cap.sandbox.AndroidSandbox
-import com.wangzan101.mika.cap.sandbox.Attachments
-import com.wangzan101.mika.cap.sandbox.SandboxDirs
-import com.wangzan101.mika.cap.sandbox.SandboxState
+import com.wangzan101.mika.channel.ChannelImagePolicy
 import com.wangzan101.mika.channel.PreparedInboundImage
-import com.wangzan101.mika.channel.inboundImageExtension
+import com.wangzan101.mika.channel.RemoteImage
+import com.wangzan101.mika.channel.SavedChannelImage
+import com.wangzan101.mika.channel.StoredRemoteImages
 import com.wangzan101.mika.channel.prepareInboundImage
 import com.wangzan101.mika.channel.withInboundExtension
-import com.wangzan101.mika.chat.WorkspaceResolver
 import com.wangzan101.mika.core.cap.discord.DiscordApi
+import com.wangzan101.mika.core.cap.discord.DiscordAttachment
 import com.wangzan101.mika.core.cap.discord.DiscordMessage
 import com.wangzan101.mika.core.run.ChannelPeer
 import com.wangzan101.mika.core.run.Delivery
 import com.wangzan101.mika.core.workspace.SandboxTree
 import com.wangzan101.mika.core.workspace.WorkspaceFileGate
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
-import java.util.UUID
-import kotlin.math.min
 
 interface DiscordImages {
     suspend fun saveIncoming(message: DiscordMessage, peer: ChannelPeer, maxBytes: Long): List<SavedDiscordImage>
@@ -34,119 +24,47 @@ interface DiscordImages {
     suspend fun read(peer: ChannelPeer, image: Delivery.Image): ByteArray
 }
 
-data class SavedDiscordImage(
-    val workspacePath: String,
-    val bytes: Long,
-)
+typealias SavedDiscordImage = SavedChannelImage
 
-class StoredDiscordImages(
-    private val tempDir: File,
-    private val workspace: (String) -> File,
-    private val gate: WorkspaceFileGate,
-    private val tree: SandboxTree,
-    private val download: suspend (String, Long) -> ByteArray,
-    private val maxDownloadBytes: () -> Long,
-    private val room: (String) -> Boolean,
-    private val openExport: (String) -> InputStream?,
-    /** 入库前缩到 read_file 的图片预算内(5 MiB),GIF 取首帧。 */
-    private val prepare: (ByteArray, String) -> PreparedInboundImage = ::prepareInboundImage,
-) : DiscordImages {
+/** 消息带的图;没带图而引用了带图的消息时用被引用消息的图([ChannelImagePolicy.withQuoted])。 */
+fun DiscordMessage.imageAttachments(): List<DiscordAttachment> =
+    ChannelImagePolicy.withQuoted(attachments.filter { it.isImage() }) {
+        referencedMessage?.attachments.orEmpty().filter { it.isImage() }
+    }
 
-    override suspend fun saveIncoming(
-        message: DiscordMessage,
-        peer: ChannelPeer,
-        maxBytes: Long,
-    ): List<SavedDiscordImage> = withContext(Dispatchers.IO) {
-        val imageAttachments = message.attachments.filter { it.isImage() }
-        if (imageAttachments.isEmpty()) return@withContext emptyList()
-        if (!room(peer.threadId)) throw IOException("Not enough space for images")
-        val limit = min(maxBytes, maxDownloadBytes()).coerceAtLeast(1L)
-        val batch = File(tempDir, "receive-${UUID.randomUUID()}")
-        if (!batch.mkdirs()) throw IOException("Cannot stage images")
-        try {
-            val sources = mutableListOf<Pair<String, File>>()
-            for ((index, att) in imageAttachments.withIndex()) {
-                currentCoroutineContext().ensureActive()
-                val url = att.url.ifBlank { att.proxyUrl.orEmpty() }
-                if (url.isBlank()) continue
-                val bytes = download(url, limit)
-                if (bytes.isEmpty() || bytes.size.toLong() > limit) continue
-                val prepared = prepare(bytes, inboundImageExtension(att.contentType, att.filename))
-                currentCoroutineContext().ensureActive()
-                val safeName = "discord_${sanitizeMessageId(message.id)}_${withInboundExtension(sanitizeFilename(att.filename, index), prepared.extension)}"
-                // 暂存文件只用批内序号命名,与原始 ID / 文件名的字符和长度彻底隔离,避免同名覆盖或超长写不进去。
-                // 工作区命名仍用 safeName 交给 withTaskFiles 编号。
-                val staged = File(batch, "img_$index").apply { writeBytes(prepared.bytes) }
-                sources += safeName to staged
+/** Discord 的图按附件 URL 下载,落盘规则走 [StoredRemoteImages]。 */
+class StoredDiscordImages(private val remote: StoredRemoteImages) : DiscordImages {
+    constructor(
+        tempDir: File,
+        workspace: (String) -> File,
+        gate: WorkspaceFileGate,
+        tree: SandboxTree,
+        download: suspend (String, Long) -> ByteArray,
+        maxDownloadBytes: () -> Long,
+        room: (String) -> Boolean,
+        openExport: (String) -> InputStream?,
+        prepare: (ByteArray, String) -> PreparedInboundImage = ::prepareInboundImage,
+    ) : this(StoredRemoteImages(tempDir, workspace, gate, tree, download, maxDownloadBytes, room, openExport, prepare))
+
+    override suspend fun saveIncoming(message: DiscordMessage, peer: ChannelPeer, maxBytes: Long): List<SavedDiscordImage> {
+        // 消息 ID 只用来区分不同消息:去掉路径分隔符等字符并限长,避免拼进文件名后带路径或超长。
+        val prefix = "discord_${StoredRemoteImages.safeName(message.id, "unknown").take(32)}_"
+        val images = message.imageAttachments().mapIndexed { index, att ->
+            val file = StoredRemoteImages.safeName(att.filename, "img_$index.jpg").takeLast(64)
+            RemoteImage(att.url.ifBlank { att.proxyUrl.orEmpty() }, att.contentType, att.filename) { ext ->
+                prefix + withInboundExtension(file, ext)
             }
-            if (sources.isEmpty()) return@withContext emptyList()
-            val taskContext = currentCoroutineContext()
-            Attachments.withTaskFiles(sources, workspace(peer.threadId), gate, tree, { room(peer.threadId) }) { stored ->
-                taskContext.ensureActive()
-                stored.map { (path, size) -> SavedDiscordImage(path, size) }
-            }
-        } finally {
-            batch.deleteRecursively()
         }
+        return remote.saveIncoming(images, peer, maxBytes)
     }
 
-    override suspend fun verify(peer: ChannelPeer, image: Delivery.Image): Boolean = withContext(Dispatchers.IO) {
-        val relative = image.uri.removePrefix("/workspace/").trimStart('/')
-        if (relative.startsWith("inbox/")) {
-            val root = workspace(peer.threadId)
-            return@withContext runCatching {
-                gate.openRead(root, relative, under = "inbox").use { file ->
-                    val bytes = file.read(0, file.size.toInt())
-                    val hex = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-                    file.size == image.size && (image.sha256 == null || hex.equals(image.sha256, ignoreCase = true))
-                }
-            }.getOrDefault(false)
-        }
-        // Exported content:// or file URI from TaskService
-        image.uri.startsWith("content://") && image.size > 0L
-    }
-
-    override suspend fun read(peer: ChannelPeer, image: Delivery.Image): ByteArray = withContext(Dispatchers.IO) {
-        if (image.uri.startsWith("content://")) {
-            return@withContext openExport(image.uri)?.use { it.readBytes() }
-                ?: throw IOException("Cannot read exported Discord image: ${image.uri}")
-        }
-        val relative = image.uri.removePrefix("/workspace/").trimStart('/')
-        gate.openRead(workspace(peer.threadId), relative, under = "inbox").use { file ->
-            file.read(0, file.size.toInt())
-        }
-    }
-
-    private fun sanitizeFilename(raw: String, index: Int): String {
-        val clean = raw.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.')
-        return if (clean.isBlank()) "img_$index.jpg" else clean.takeLast(64)
-    }
-
-    /** 消息 ID 只用来区分不同消息:去掉路径分隔符等字符并限长,避免拼进文件名后带路径或超长。 */
-    private fun sanitizeMessageId(raw: String): String {
-        val clean = raw.replace(Regex("[^A-Za-z0-9._-]"), "_").trimStart('.')
-        return clean.ifBlank { "unknown" }.take(32)
-    }
+    override suspend fun verify(peer: ChannelPeer, image: Delivery.Image) = remote.verify(peer, image)
+    override suspend fun read(peer: ChannelPeer, image: Delivery.Image) = remote.read(peer, image)
 }
 
-internal fun androidDiscordImages(
-    context: Context,
-    api: DiscordApi,
-    maxDownloadBytes: () -> Long,
-): DiscordImages {
-    val dirs = SandboxDirs(context)
-    val sandbox = AndroidSandbox(context, SandboxState.get(context))
-    return StoredDiscordImages(
-        tempDir = File(context.cacheDir, "discord-images"),
-        workspace = { thread -> dirs.workspace(WorkspaceResolver.resolveFor(context, thread)) },
-        gate = dirs.gate,
-        tree = dirs.tree,
-        download = { url, limit -> api.downloadAttachment(url, limit) },
-        maxDownloadBytes = maxDownloadBytes,
-        room = { thread ->
-            sandbox.freeBytes() >= Attachments.MIN_FREE &&
-                sandbox.workspaceBytes(WorkspaceResolver.resolveFor(context, thread)) <= Attachments.WORKSPACE_MAX
+internal fun androidDiscordImages(context: Context, api: DiscordApi, maxDownloadBytes: () -> Long): DiscordImages =
+    StoredDiscordImages(
+        StoredRemoteImages.android(context, "discord-images", { url, limit -> api.downloadAttachment(url, limit) }) {
+            ChannelImagePolicy.byteLimit(maxDownloadBytes(), DiscordApi.MAX_DOWNLOAD_BYTES)
         },
-        openExport = { uri -> context.contentResolver.openInputStream(Uri.parse(uri)) },
     )
-}

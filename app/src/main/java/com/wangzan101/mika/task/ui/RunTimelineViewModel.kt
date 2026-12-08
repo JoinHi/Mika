@@ -13,7 +13,6 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import java.io.File
-import com.wangzan101.mika.core.assembly.knownTools
 import com.wangzan101.mika.ui.components.TileTone
 import com.wangzan101.mika.chat.ui.ChatCopy
 import com.wangzan101.mika.settings.ui.StatusCopy
@@ -102,7 +101,7 @@ sealed interface TimelineUi {
 /** 一次运行的只读时间线。[load] 读盘,要在后台线程调。 */
 class RunTimelineViewModel(
     private val store: RunStore, val runId: String,
-    private val toolLabels: ToolLabels = ToolLabels(knownTools()),
+    private val toolLabels: ToolLabels = ToolLabels(),
     private val resolveMemory: (List<String>) -> List<String> = { emptyList() },
     /**
      * 这次运行的任务此刻还在跑。没有结束记录、任务也不在了(进程被杀、记录写到一半)的运行算已结束,
@@ -151,6 +150,10 @@ class RunTimelineViewModel(
     fun screen(screenshotId: Int): File? = store.screen(runId, screenshotId)
 
     fun usageLog(): String = store.usageLog(runId)
+
+    /** 本次记录(脱敏)连同日志和崩溃记录打成 zip 写进 [out];见 [com.wangzan101.mika.task.RunRecordZip]。 */
+    fun exportRecord(staging: File, out: java.io.OutputStream, logs: List<File>, crashes: List<File>) =
+        com.wangzan101.mika.task.RunRecordZip.write(store, runId, staging, out, logs, crashes)
 
     companion object {
         const val SAID_MAX = 80

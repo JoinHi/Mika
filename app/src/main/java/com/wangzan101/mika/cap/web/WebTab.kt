@@ -73,6 +73,8 @@ class WebTab(
         fun onDownload(tab: WebTab, url: String, userAgent: String, contentDisposition: String?, mime: String?) {}
         /** 页面地址、标题或加载进度变了(给看得见的标签刷新地址栏和进度条)。 */
         fun onPageChanged(tab: WebTab) {}
+        /** 主文档开始换到新的一页(不只是地址变化、页内跳转)。 */
+        fun onNavigationStarted(tab: WebTab) {}
         /** 页面弹了框,记在 [dialogs] 里等回话。 */
         fun onDialog(tab: WebTab) {}
         /** 收到了当前页面的网站图标。 */
@@ -225,6 +227,7 @@ class WebTab(
                 httpErrorStatus = null
                 mainUrl = url
                 devtools.onPageStarted(this@WebTab, url)
+                listener?.onNavigationStarted(this@WebTab)
                 listener?.onPageChanged(this@WebTab)
             }
 

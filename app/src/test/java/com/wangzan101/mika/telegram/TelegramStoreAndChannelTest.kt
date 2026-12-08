@@ -26,6 +26,9 @@ class TelegramStoreAndChannelTest {
     @get:Rule
     val tmp = TemporaryFolder()
 
+    @get:Rule
+    val texts = com.wangzan101.mika.i18n.ChineseTexts()
+
     private lateinit var server: MockWebServer
     private lateinit var store: TelegramStore
     private lateinit var channel: TelegramChannel
@@ -116,6 +119,34 @@ class TelegramStoreAndChannelTest {
         server.enqueue(MockResponse().setBody("""{"ok":true,"result":{"message_id":5,"chat":{"id":777,"type":"private"}}}"""))
         val outcome = channel.send(received[0].peer, Delivery.Result("r1", received[0].peer.threadId, "All clear"))
         assertEquals(SendOutcome.Delivered, outcome)
+        reg.close()
+    }
+
+    @Test
+    fun `owner's voice and file get one unsupported notice while strangers stay ignored`() = runBlocking {
+        store.saveAccount(testAccount)
+        store.setEnabled(true)
+        val received = mutableListOf<ChannelInput>()
+        val notices = mutableListOf<Delivery.Notice>()
+        val api = TelegramApi(OkHttpClient(), baseUrl = server.url("/").toString().trimEnd('/'))
+        val channel = TelegramChannel(store, api, log = {}, reportImageFailure = { _, n -> notices += n })
+        val reg = channel.start(ChannelInputSink { received += it })
+        server.enqueue(
+            MockResponse().setBody(
+                """{
+                    "ok": true,
+                    "result": [
+                        {"update_id": 20, "message": {"message_id": 1, "from": {"id": 999, "is_bot": false}, "chat": {"id": 999, "type": "private"}, "voice": {"file_id": "v0"}}},
+                        {"update_id": 21, "message": {"message_id": 2, "from": {"id": 777, "is_bot": false}, "chat": {"id": 777, "type": "private"}, "voice": {"file_id": "v1"}}},
+                        {"update_id": 22, "message": {"message_id": 3, "from": {"id": 777, "is_bot": false}, "chat": {"id": 777, "type": "private"}, "caption": "summarize", "document": {"file_id": "d1", "mime_type": "application/pdf"}}}
+                    ]
+                }""",
+            ),
+        )
+        channel.pollOnce()
+        assertTrue(received.isEmpty())
+        assertEquals(listOf("这类消息暂不支持，请发文字或图片。", "这类消息暂不支持，请发文字或图片。"), notices.map { it.text })
+        assertTrue(store.pending().isEmpty())
         reg.close()
     }
 

@@ -316,9 +316,10 @@ class McpServerStoreTest {
             s.update(cf.copy(url = fast.url("/mcp").newBuilder().host("127.0.0.1").build().toString(), allowLocalHttp = true)).getOrThrow()
             val cs = s.add(McpServerConfig(name = "silent", url = "", transport = "stdio", command = "silent", timeoutSec = 600)).getOrThrow()
             val started = System.nanoTime()
-            val connections = s.connections(budgetMs = 1_500)
+            // 时限要宽到忙的机器上快的那个也一定连得上(它和时限是真实时间赛跑);上界只证明没等慢的那个
+            val connections = s.connections(budgetMs = 3_000)
             val tookMs = (System.nanoTime() - started) / 1_000_000
-            assertTrue("took $tookMs ms", tookMs < 5_000)
+            assertTrue("took $tookMs ms", tookMs < 15_000)
             assertEquals(listOf(cf.id), connections.connections.map { it.endpoint.serverId })
             assertEquals(listOf(cs.id), connections.failures.map { it.first })
             assertFalse(s.health.value.getValue(cs.id).ok)

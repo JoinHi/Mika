@@ -50,7 +50,7 @@ class DiagnosticsTest {
     ) = DiagnosticsSnapshot(
         generatedAtMs = now,
         app = DiagnosticsSnapshot.App("0.1.7", "cfa4380", installer, "System (zh-Hans)"),
-        device = DiagnosticsSnapshot.Device("Google", "Pixel 8", "14", 34, listOf("arm64-v8a", "armeabi-v7a"), "Ready"),
+        device = DiagnosticsSnapshot.Device("Google", "Pixel 8", "14", 34, listOf("arm64-v8a", "armeabi-v7a"), "Ready", rom = "Google, skin unknown"),
         setup = status.copy(builtinShell = shell).setupInputs(discovery, repair = false, confirmed = confirmed),
         phone = DiagnosticsSnapshot.Phone(
             accessibility = status.accessibility, wirelessDebuggingSetting = wirelessSetting,
@@ -73,15 +73,28 @@ class DiagnosticsTest {
     )
 
     @Test
+    fun coldStartShowsTotalAndSlowestSteps() {
+        val startup = com.wangzan101.mika.diag.StartupReport(
+            640, 900,
+            listOf("log init" to 3L, "capsule" to 210L, "run recovery" to 95L, "channels" to 150L).map { (n, ms) ->
+                com.wangzan101.mika.diag.StartupReport.Step(n, ms)
+            },
+        )
+        val t = Diagnostics.render(snapshot().copy(startup = startup))
+        assertTrue(t, t.contains("[Cold start]\nonCreate: 640 ms\nsince process start: 900 ms\nslowest steps: capsule 210 ms, channels 150 ms, run recovery 95 ms, log init 3 ms"))
+    }
+
+    @Test
     fun sectionsInStableOrderAndShort() {
         val t = Diagnostics.render(snapshot())
         assertTrue(t.startsWith(Diagnostics.HEADER + "\n"))
         val sections = t.lines().filter { it.startsWith("[") }
-        assertEquals(listOf("[App]", "[Device]", "[Phone control]", "[Recovery]", "[Models]", "[Recent runs]", "[Update]"), sections)
+        assertEquals(listOf("[App]", "[Device]", "[Phone control]", "[Recovery]", "[Models]", "[Recent runs]", "[Crashes]", "[Recent warnings]", "[Update]"), sections)
         assertTrue(t.contains("version: 0.1.7 (build cfa4380)"))
         assertTrue(t.contains("installer: com.android.packageinstaller"))
         assertTrue(t.contains("model: Google Pixel 8"))
         assertTrue(t.contains("android: 14 (SDK 34)"))
+        assertTrue(t.contains("rom: Google, skin unknown"))
         assertTrue(t.contains("abi: arm64-v8a, armeabi-v7a"))
         assertTrue(t.contains("arm64 sandbox: supported (Ready)"))
         assertTrue(t.contains("update available: 0.1.8"))
@@ -96,7 +109,7 @@ class DiagnosticsTest {
         )
         val t = Diagnostics.render(snapshot().copy(speech = speech))
         val sections = t.lines().filter { it.startsWith("[") }
-        assertEquals(listOf("[App]", "[Device]", "[Phone control]", "[Recovery]", "[Models]", "[Speech]", "[Recent runs]", "[Update]"), sections)
+        assertEquals(listOf("[App]", "[Device]", "[Phone control]", "[Recovery]", "[Models]", "[Speech]", "[Recent runs]", "[Crashes]", "[Recent warnings]", "[Update]"), sections)
         assertTrue(t, t.contains("speech to text: auto"))
         assertTrue(t, t.contains("built-in recognition: present, marked no response"))
         assertTrue(t, t.contains("recognition services: 1\n- com.example.voice/.Recognizer (not exported) needs android.permission.BIND_VOICE_INTERACTION"))
@@ -274,5 +287,16 @@ class DiagnosticsTest {
         assertEquals("47h ago", Diagnostics.ago(47 * 3_600_000L))
         assertEquals("3d ago", Diagnostics.ago(3 * 86_400_000L))
         assertEquals("just now", Diagnostics.ago(-5_000))
+    }
+
+    @Test
+    fun crashesShowKindAndHeadlineOnly() {
+        val text = Diagnostics.render(snapshot().copy(
+            crashes = listOf(DiagnosticsSnapshot.Crash(now - 5 * 60_000, "anr", "com.wangzan101.mika", "Input dispatching timed out")),
+            crashLoop = true,
+        ))
+        assertTrue(text, text.contains("[Crashes]"))
+        assertTrue(text, text.contains("crash loop on start: yes"))
+        assertTrue(text, text.contains("- 5m ago: anr [com.wangzan101.mika] — Input dispatching timed out"))
     }
 }

@@ -22,23 +22,23 @@ class CallSettings(
     fun save(config: CallConfig): CallConfig {
         val defaults = CallConfig()
         val previous = mutable.value
-        require(config.defaultOutgoingSimId == null || CallPolicy.isRememberedSimId(config.defaultOutgoingSimId)) {
-            "保存的拨号 SIM 无效，请重新选择"
+        requireCall(config.defaultOutgoingSimId == null || CallPolicy.isRememberedSimId(config.defaultOutgoingSimId)) {
+            CallMsg.SIM_INVALID()
         }
-        require(config.allowedIncomingNumbers.size <= CallPolicy.MAX_ALLOWED_NUMBERS) { "最多可设置 100 个来电号码" }
+        requireCall(config.allowedIncomingNumbers.size <= CallPolicy.MAX_ALLOWED_NUMBERS) { CallMsg.ALLOWED_NUMBERS_MAX() }
         val numbers = config.allowedIncomingNumbers.map {
-            requireNotNull(CallPolicy.incomingNumber(it)) { "自动接听名单中包含无效号码" }
+            (CallPolicy.incomingNumber(it) ?: throw CallInvalid(CallMsg.ALLOWED_NUMBER_INVALID()))
         }.distinctBy(CallPolicy::incomingMatchKey).toSet()
-        require(config.bypassIncomingNumbers.size <= CallPolicy.MAX_ALLOWED_NUMBERS) { "最多可设置 100 个本人接听号码" }
+        requireCall(config.bypassIncomingNumbers.size <= CallPolicy.MAX_ALLOWED_NUMBERS) { CallMsg.BYPASS_NUMBERS_MAX() }
         val bypass = config.bypassIncomingNumbers.map {
-            requireNotNull(CallPolicy.incomingNumber(it)) { "本人接听名单中包含无效号码" }
+            (CallPolicy.incomingNumber(it) ?: throw CallInvalid(CallMsg.BYPASS_NUMBER_INVALID()))
         }.distinctBy(CallPolicy::incomingMatchKey).toSet()
-        require(config.greeting.length <= CallPolicy.MAX_GREETING_CHARS) { "开场白过长" }
-        require(config.systemPrompt.length <= CallPolicy.MAX_PROMPT_CHARS) { "通话说明过长" }
-        require(Regex("[A-Za-z0-9_-]{1,100}").matches(config.activeVoiceProfileId)) { "实时语音配置无效" }
+        requireCall(config.greeting.length <= CallPolicy.MAX_GREETING_CHARS) { CallMsg.GREETING_TOO_LONG() }
+        requireCall(config.systemPrompt.length <= CallPolicy.MAX_PROMPT_CHARS) { CallMsg.PROMPT_TOO_LONG() }
+        requireCall(Regex("[A-Za-z0-9_-]{1,100}").matches(config.activeVoiceProfileId)) { CallMsg.VOICE_PROFILE_INVALID() }
         val speaker = config.speaker.trim().ifBlank { defaults.speaker }
-        require(speaker.length <= CallPolicy.MAX_SPEAKER_CHARS && speaker.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "_-" }) {
-            "无效的火山音色编号"
+        requireCall(speaker.length <= CallPolicy.MAX_SPEAKER_CHARS && speaker.all { it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it in "_-" }) {
+            CallMsg.SPEAKER_ID_INVALID()
         }
         val audioVerified = config.audioVerified && config.audioMode == previous.audioMode
         val next = config.copy(
@@ -81,7 +81,7 @@ class CallSettings(
             .commit()
         // A failed write may not leave auto-answer running with a policy the user tried to change.
         mutable.value = if (committed) next else previous.copy(enabled = next.enabled && previous.enabled, autoAnswer = false, backgroundStandbyAuthorized = false)
-        check(committed) { "无法保存电话设置" }
+        checkCall(committed) { CallMsg.SETTINGS_SAVE_FAILED() }
         return next
     }
 

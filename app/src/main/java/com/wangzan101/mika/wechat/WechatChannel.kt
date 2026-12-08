@@ -8,8 +8,8 @@ import com.wangzan101.mika.core.run.ChannelInputSink
 import com.wangzan101.mika.core.run.ChannelPeer
 import com.wangzan101.mika.core.run.Delivery
 import com.wangzan101.mika.core.run.SendOutcome
+import com.wangzan101.mika.core.run.sendOutcomeOf
 import com.wangzan101.mika.core.cap.wechat.WechatApi
-import com.wangzan101.mika.core.cap.wechat.WechatApiException
 import com.wangzan101.mika.core.cap.wechat.WechatAccount
 import com.wangzan101.mika.core.cap.wechat.WechatUserContent
 import com.wangzan101.mika.core.cap.wechat.WechatUpdates
@@ -68,12 +68,8 @@ class WechatChannel(
                 if (!store.accepts(peer, account)) return@withContext SendOutcome.Failed
                 api.sendText(account, peer.peerId, delivery.id, text, store.contextToken(peer.peerId))
                 SendOutcome.Delivered
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: WechatApiException) {
-                SendOutcome.Failed
-            } catch (_: IOException) {
-                SendOutcome.Uncertain
+            } catch (e: Exception) {
+                sendOutcomeOf(e)
             }
             log("${delivery::class.simpleName} send $outcome in ${(System.nanoTime() - started) / 1_000_000} ms")
             outcome
@@ -95,9 +91,7 @@ class WechatChannel(
             try {
                 api.sendImage(account, peer.peerId, delivery.id, uploaded, store.contextToken(peer.peerId))
                 SendOutcome.Delivered
-            } catch (e: CancellationException) { throw e }
-            catch (_: WechatApiException) { SendOutcome.Failed }
-            catch (_: IOException) { SendOutcome.Uncertain }
+            } catch (e: Exception) { sendOutcomeOf(e) }
         }
 
     /** 先补交上次未登记的消息，再取新消息；任务登记处做最终幂等。 */
@@ -121,8 +115,12 @@ class WechatChannel(
             if (store.hasMessage(messageId)) return@forEach
             if (store.account() != account || sink !== input || !store.enabled()) return@withLock null
             val askId = inbox.inputAskId(peer.threadId)
-            val images = resolveImages(content, peer, account)
-            if (images != null && images.isEmpty()) {
+            val unsupported = inbox.isUnsupported(content.text,
+                hasImages = content.images.isNotEmpty() || content.references.isNotEmpty(), otherAttachments = content.unsupported)
+            val images = if (unsupported) emptyList() else resolveImages(content, peer, account)
+            if (unsupported) {
+                store.journal(messageId, peer, inbox.unsupportedText(), noticeOnly = true, expectedAccount = account)
+            } else if (images != null && images.isEmpty()) {
                 if (content.text.isBlank()) return@forEach
                 // 提问开着时,没引用消息的整句停止指令不当作回答,交给通用渠道层停下这个对话的任务
                 val replyTo = inbox.textReplyTo(askId, content.text, quotesMessage = content.references.isNotEmpty())
@@ -146,7 +144,7 @@ class WechatChannel(
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
                     if (!current(account, input)) return@withLock null
-                    store.journal(messageId, peer, imageFailureText(), imageFailure = true, expectedAccount = account)
+                    store.journal(messageId, peer, imageFailureText(), noticeOnly = true, expectedAccount = account)
                 }
             }
             if (!current(account, input)) return@withLock null

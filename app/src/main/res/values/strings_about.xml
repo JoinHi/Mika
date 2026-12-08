@@ -58,7 +58,6 @@
     <string name="about_current">Current %1$s</string>
     <string name="about_released_on">" · released %1$s"</string>
     <string name="about_released_under">Released under %1$s</string>
-    <string name="issue_body">- Device: %1$s\n- Android version: %2$s (SDK %3$d)\n- Mika version: %4$s (build %5$s)\n\n### What went wrong\n\n\n### Steps you took\n\n\n### What you expected\n\n\n### Diagnostics\n(Optional) In Mika, open About › Send feedback › Copy diagnostics, then paste it here\n\n</string>
     <string name="licenses_third_party">Third-party components · %1$d</string>
     <string name="licenses_footer">Full license texts and copyright notices are in LICENSE and the licenses/ folder (including THIRD_PARTY_NOTICES.md) of the source repository.</string>
     <string name="diagnostics_copy">Copy diagnostics</string>
@@ -104,4 +103,34 @@
     <string name="about_mirrors_test_ok">Works for update checks.</string>
     <string name="about_mirrors_test_fail">Update checks can’t use this mirror. Downloads may still work.</string>
     <string name="about_mirrors_count" translatable="false">%1$d</string>
+    <string name="licenses_gpl_source_offer">PRoot (GPL-2.0-or-later) and talloc (LGPL-3.0-or-later) ship inside the Mika package as separate programs; Mika does not link to them. Their complete source, Mika’s patches and build scripts are on Mika’s release page for every version, in mika-&lt;version&gt;-gpl-sources.tar.gz. The tools/sandbox/ folder of the source repository also has the source locations, checksums, patches and build scripts, so you can rebuild them yourself.</string>
+    <string name="licenses_runtime_note">The system used to run Python, Node and other programs ships inside the Mika package. It comes from Alpine Linux %1$s; its packages and licenses are listed one by one below. Source for the GPL, LGPL and MPL packages (Alpine’s build recipes and upstream source) is also in mika-&lt;version&gt;-gpl-sources.tar.gz.</string>
+    <string name="licenses_alpine_license">Each package’s own license</string>
+    <string name="licenses_note_version">Version %1$s. %2$s</string>
+    <string name="licenses_note_mika">Mika itself, including the runtime launcher, its mika command and skill scripts. The full license text is at the top of this page.</string>
+    <string name="licenses_note_proot">The environment used to run Python, Node and other programs, version %1$s, with one patch (all child processes end when PRoot exits). %2$s</string>
+    <string name="licenses_note_talloc">Version %1$s, unmodified, statically linked into the PRoot program. It can be relinked with the source and scripts in tools/sandbox/.</string>
+    <string name="licenses_note_commons_compress">Unpacks the bundled runtime on first launch. %1$s</string>
+    <string name="licenses_note_compress_dep">A dependency of Apache Commons Compress. %1$s</string>
+    <string name="licenses_note_snakeyaml">Version %1$s; parses the YAML header of SKILL.md when importing skills from elsewhere. %2$s</string>
+    <string name="licenses_note_kotlin">%1$s and more, plus %2$s. %3$s</string>
+    <string name="licenses_note_otel">OTLP message definitions for detailed traces. %1$s</string>
+    <string name="licenses_note_protobuf">Protobuf encoding for detailed traces. %1$s</string>
+    <string name="licenses_note_okhttp">Version %1$s; used to reach model APIs. %2$s</string>
+    <string name="licenses_note_okio">Version %1$s; a dependency of OkHttp. %2$s</string>
+    <string name="licenses_note_androidx">%1$s and other UI and system component libraries. %2$s</string>
+    <string name="licenses_note_scrcpy">Getting a system context as the shell user follows scrcpy’s approach; the related source files keep the attribution in their headers.</string>
+    <string name="licenses_note_calls">The calling feature (dialing, answering, hanging up, AI answering, human takeover, PCM audio bridge, realtime voice client) is included under Apache-2.0; realtime voice uses Volcengine’s WebSocket API.</string>
+    <string name="licenses_note_xz">Version %1$s; decompresses the bundled runtime on first launch. %2$s</string>
+    <string name="licenses_note_zxing">Version %1$s; generates the WeChat binding QR code on the device. %2$s</string>
+    <string name="licenses_note_commonmark">Version %1$s (with the tables and strikethrough extensions); parses Markdown in answers into structure for display. %2$s</string>
+    <string name="licenses_note_jsoup">Version %1$s; turns HTML into readable text when reading web pages without a browser. %2$s</string>
+    <string name="licenses_note_xterm">Version %1$s (and %2$s); the terminal emulator on the user terminal page. %3$s</string>
+    <string name="licenses_note_shizuku">Version %1$s (api and provider); binds the local helper service through the official API only when Shizuku is installed, running and authorized on the device. %2$s</string>
+    <string name="licenses_note_mcp_logos">The brand outline icon glyphs on the service catalog, list and management pages are CC0 1.0; each brand mark still belongs to its brand and is used only to identify connectable services.</string>
+    <string name="licenses_note_lobe">Lobe Icons version %1$s; adds monochrome marks for AI and search services missing from the previous item. %2$s</string>
+    <string name="licenses_note_sherpa">Version %1$s (AAR with ONNX Runtime statically linked, arm64-v8a only); on-device offline speech recognition. %2$s</string>
+    <string name="licenses_note_onnx">Statically linked by sherpa-onnx; the inference engine for offline recognition. %1$s</string>
+    <string name="licenses_note_voice_pack">Not included in the package; stored on the phone after you download the voice pack. %1$s</string>
+    <string name="licenses_note_models_dev">The built-in model facts (context, vision, tool calls, reasoning) are generated from its data. %1$s</string>
 </resources>

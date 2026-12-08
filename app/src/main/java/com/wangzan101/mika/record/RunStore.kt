@@ -1,5 +1,6 @@
 package com.wangzan101.mika.record
 
+import com.wangzan101.mika.diag.MikaLog
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -11,7 +12,9 @@ import com.wangzan101.mika.core.run.record.RunMetricsStore
 import com.wangzan101.mika.core.run.record.RunRecords
 import com.wangzan101.mika.core.run.record.RunSink
 import com.wangzan101.mika.core.run.record.RunSummary
+import com.wangzan101.mika.core.run.trace.TraceStore
 import com.wangzan101.mika.core.workspace.AtomicFiles
+import com.wangzan101.mika.core.workspace.DirQuota
 import com.wangzan101.mika.settings.FeatureFlags
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
@@ -34,7 +37,8 @@ private const val JPEG_QUALITY = 70
 
 /**
  * 运行记录落盘:`files/runs/<yyyyMMdd-HHmmss>-<6位>/` 下 run.json(概要)、events.jsonl(一行一个事件)、
- * screens/NNNN.jpg(读屏画面)。只保留最近 [keep] 次。写盘出错只记日志,不影响任务。
+ * screens/NNNN.jpg(读屏画面)。保留 [keepDays] 天内的全部,且至少最近 [keep] 次;两者之外的删掉,
+ * 再按总字节上限 [maxBytes] 从最旧的删起(和详细追踪同一套配额,见 [DirQuota])。写盘出错只记日志,不影响任务。
  * 每次运行的小结([RunMetrics])另存在 `files/run-metrics.jsonl`([metrics]),不随记录清理。
  */
 class RunStore internal constructor(
@@ -42,6 +46,8 @@ class RunStore internal constructor(
     private val externalDir: () -> File?,
     private val keep: Int,
     private val clock: () -> Long,
+    private val keepDays: Int = KEEP_DAYS,
+    private val maxBytes: Long = TraceStore.DEFAULT_LIMIT_MIB * TraceStore.MIB,
     private val encode: (ByteArray) -> ByteArray?,
 ) {
     constructor(context: Context, keep: Int = 30) : this(
@@ -49,7 +55,7 @@ class RunStore internal constructor(
         { context.applicationContext.getExternalFilesDir(null) },
         keep,
         System::currentTimeMillis,
-        { png -> if (FeatureFlags.get(context).keepRunScreens()) toJpeg(png) else null },
+        encode = { png -> if (FeatureFlags.get(context).keepRunScreens()) toJpeg(png) else null },
     )
 
     init { require(keep > 0) { "keep must be positive" } }
@@ -66,8 +72,11 @@ class RunStore internal constructor(
         val id = "$stamp-$suffix"
         val dir = File(root, id)
         dir.mkdirs()
-        val handle = RunHandle(id, dir, RunSummary(id = id, goal = Redactor.text(goal), startedAtMs = start), encode, metrics::append)
-        prune()
+        synchronized(live) { live += id }
+        val handle = RunHandle(id, dir, RunSummary(id = id, goal = Redactor.text(goal), startedAtMs = start), encode, metrics::append) {
+            synchronized(live) { live -= id }
+        }
+        prune(runDirs())
         return handle
     }
 
@@ -133,22 +142,22 @@ class RunStore internal constructor(
             val text = RunEvent.json.encodeToString(RunSummary.serializer(), summary)
             if (!AtomicFiles.write(summaryFile, text, durable = false, move = AtomicFiles.Move.Rename)) error("rename failed")
             if (e is RunEvent.OutcomeJudged) metrics.update(runId) { it.copy(judged = e.outcome) }
-        }.onFailure { runCatching { Log.w(TAG, "could not append to run $runId", it) } }
+        }.onFailure { runCatching { MikaLog.w(TAG, "could not append to run $runId", it) } }
     }
 
     fun screen(runId: String, id: Int): File? = dirOf(runId)?.let { File(it, screenPath(id)) }?.takeIf { it.isFile }
 
-    /** 复制到外部文件目录的 runs/ 下,便于拉到开发机(调试版和评测用);那边同样只留最近 [keep] 次。 */
+    /** 复制到外部文件目录的 runs/ 下,便于拉到开发机(调试版和评测用);那边按同样的规则保留。 */
     fun mirrorToExternal(runId: String) {
         val ext = File(externalDir() ?: return, "runs")
-        if (copyTo(runId, File(ext, runId))) runCatching { dirsIn(ext).dropLast(keep).forEach { it.deleteRecursively() } }
+        if (copyTo(runId, File(ext, runId))) runCatching { prune(dirsIn(ext)) }
     }
 
     /** 把一次运行的整个目录复制到 [dest](评测把每题的记录放到自己的结果目录下)。 */
     fun copyTo(runId: String, dest: File): Boolean {
         val src = dirOf(runId) ?: return false
         return runCatching { src.copyRecursively(dest, overwrite = true) }
-            .onFailure { runCatching { Log.w(TAG, "could not copy run $runId", it) } }
+            .onFailure { runCatching { MikaLog.w(TAG, "could not copy run $runId", it) } }
             .getOrDefault(false)
     }
 
@@ -158,6 +167,7 @@ class RunStore internal constructor(
 
     /** 删掉所有运行记录里的读屏画面,事件和小结留着(关掉「保留运行截图」时用)。 */
     fun clearScreens() {
+        synchronized(sizes) { sizes.clear() }
         runDirs().forEach { File(it, "screens").deleteRecursively() }
         externalDir()?.let { external ->
             dirsIn(File(external, "runs")).forEach { File(it, "screens").deleteRecursively() }
@@ -169,8 +179,31 @@ class RunStore internal constructor(
     private fun dirsIn(parent: File): List<File> =
         parent.listFiles { f -> f.isDirectory && ID_RE.matches(f.name) }.orEmpty().sortedBy { it.name }
 
-    private fun prune() {
-        runDirs().dropLast(keep).forEach { it.deleteRecursively() }
+    /** 这个进程里开着、还在写的运行;字节配额不删它们,也不缓存它们的大小。 */
+    private val live = mutableSetOf<String>()
+    /** 写完的运行目录大小(按路径);不再变,每次开新运行不用把所有目录重新量一遍。 */
+    private val sizes = mutableMapOf<File, Long>()
+
+    /** 运行开始的时刻:取目录名里的时间戳(本地时间,和 [open] 起名一致);解析不出用目录时间。 */
+    private fun startedAt(dir: File): Long =
+        runCatching { SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).parse(dir.name.take(15))?.time }.getOrNull() ?: dir.lastModified()
+
+    /** [dirs] 从旧到新:先删既不在 [keepDays] 天内、也不在最近 [keep] 次里的;剩下的超过 [maxBytes] 再从最旧的删起。 */
+    private fun prune(dirs: List<File>) {
+        val cutoff = clock() - keepDays * DAY_MS
+        val recent = dirs.takeLast(keep).toSet()
+        val (kept, expired) = dirs.partition { it in recent || startedAt(it) >= cutoff }
+        expired.forEach { it.deleteRecursively() }
+        val running = synchronized(live) { live.toSet() }
+        val measured = synchronized(sizes) {
+            sizes.keys.retainAll(kept.toSet())
+            kept.associateWith { d -> if (d.name in running) DirQuota.sizeOf(d) else sizes.getOrPut(d) { DirQuota.sizeOf(d) } }
+        }
+        val over = measured.values.sum() - maxBytes
+        if (over <= 0) return
+        val evictable = kept.filter { it.name !in running }
+        DirQuota.evict(evictable, measured, over)
+        synchronized(sizes) { evictable.filterNot(File::exists).forEach(sizes::remove) }
     }
 
     companion object {
@@ -184,6 +217,9 @@ class RunStore internal constructor(
             "model_calls" to setOf("calls", "httpCalls", "unreported", "httpUnreported", "inputTokens", "cachedTokens", "outputTokens"),
             "task_ended" to setOf("outcome", "kind"),
         )
+        /** 至少保留这么多天内的全部运行记录。 */
+        const val KEEP_DAYS = 7
+        private const val DAY_MS = 24L * 60 * 60 * 1000
         private const val ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789"
         private val ID_RE = Regex("""\d{8}-\d{6}-[a-z0-9]{6}""")
 
@@ -203,6 +239,7 @@ class RunHandle internal constructor(
     private var summary: RunSummary,
     private val encode: (ByteArray) -> ByteArray?,
     private val finished: (RunMetrics) -> Unit = {},
+    private val drained: () -> Unit = {},
 ) : RunSink, Closeable {
     private val lock = Object()
     private val events = ArrayDeque<RunEvent>()
@@ -262,6 +299,7 @@ class RunHandle internal constructor(
             if (done) {
                 // 小结在锁外写:写的是另一个文件,不挡着别的线程
                 metrics.build()?.let { m -> safely("metrics") { finished(m) } }
+                safely("drained") { drained() }
                 return
             }
             batch.forEach(::write)
@@ -299,7 +337,7 @@ class RunHandle internal constructor(
     private inline fun <T> safely(what: String, block: () -> T): T? = try {
         block()
     } catch (e: Throwable) {
-        runCatching { Log.w(TAG, "could not write run $what", e) }
+        runCatching { MikaLog.w(TAG, "could not write run $what", e) }
         null
     }
 

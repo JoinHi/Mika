@@ -3,6 +3,8 @@ package com.wangzan101.mika.calls
 import android.content.Context
 import android.os.Build
 import com.wangzan101.mika.R
+import com.wangzan101.mika.core.device.DeviceProfile
+import com.wangzan101.mika.core.device.VendorFamily
 
 /**
  * 手机自带的通话录音、AI 通话助手这类功能会先占住通话音频(安卓同一时刻一般只让一方录通话),
@@ -13,7 +15,7 @@ internal object CallAudioConflicts {
     enum class Vendor { GENERIC, XIAOMI }
 
     fun vendor(manufacturer: String? = Build.MANUFACTURER, brand: String? = Build.BRAND): Vendor =
-        if (listOf(manufacturer, brand).any { it?.lowercase() in XIAOMI_NAMES }) Vendor.XIAOMI else Vendor.GENERIC
+        if (DeviceProfile.family(manufacturer, brand) == VendorFamily.Xiaomi) Vendor.XIAOMI else Vendor.GENERIC
 
     /** 这通电话像是只通了一个方向:通话音频中途断了、Mika 说了话却一次没听到对方说话,或 Mika 的声音没被电话收下。 */
     fun oneWay(record: CallRecord): Boolean {
@@ -29,6 +31,4 @@ internal object CallAudioConflicts {
             Vendor.GENERIC -> generic
         }
     }
-
-    private val XIAOMI_NAMES = setOf("xiaomi", "redmi", "poco")
 }

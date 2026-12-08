@@ -177,7 +177,7 @@ object TriggerRuntime {
             return
         }
         store.mark(window.key, TriggerWindowState.ActionDispatched)
-        try { TaskService.startTrigger(context, goal, threadId, key, null, null, trigger.preauthorizedCallNumber, trigger.miniappId, trigger.miniappFeed) }
+        try { TaskService.startTrigger(context, goal, threadId, key, null, null, trigger.preauthorizedCallNumber, trigger.miniappId, trigger.miniappFeed, trigger.channelPeer) }
         catch (e: Exception) { reportStartFailure(context, store, trigger, window.key, e, before = trigger) }
     }
 
@@ -219,7 +219,8 @@ object TriggerRuntime {
         try {
             if (trigger.reminderText != null) deliverReminder(context, store, trigger, window.key)
             else TaskService.startTrigger(context, trigger.goal, trigger.threadId, window.key,
-                trigger.conditionCheckGoal(ZoneId.systemDefault()), trigger.conditionGoal, trigger.preauthorizedCallNumber, trigger.miniappId, trigger.miniappFeed)
+                trigger.conditionCheckGoal(ZoneId.systemDefault()), trigger.conditionGoal, trigger.preauthorizedCallNumber, trigger.miniappId, trigger.miniappFeed,
+                trigger.channelPeer)
             store.mark(window.key, TriggerWindowState.Dispatched)
         } catch (e: Exception) {
             reportStartFailure(context, store, trigger, window.key, e)
@@ -261,7 +262,7 @@ object TriggerRuntime {
             if (trigger.reminderText != null) deliverReminder(context, store, trigger, window.key)
             else try { TaskService.startTrigger(context, trigger.goal, trigger.threadId, window.key,
                     trigger.conditionCheckGoal(ZoneId.systemDefault()), trigger.conditionGoal, trigger.preauthorizedCallNumber,
-                    trigger.miniappId, trigger.miniappFeed) }
+                    trigger.miniappId, trigger.miniappFeed, trigger.channelPeer) }
                 catch (e: Exception) { reportStartFailure(context, store, trigger, window.key, e); throw e }
         }
 
@@ -273,6 +274,8 @@ object TriggerRuntime {
             conversations.append(trigger.threadId, Turn(trigger.goal, text, "succeeded", runId = runId))
         }
         notifyLocal(context, trigger.threadId, key, tr(R.string.trigger_reminder), text)
+        // 机主绑定了消息渠道时提醒也推过去:优先建这条提醒的渠道,否则默认渠道;没绑定只留本机通知
+        com.wangzan101.mika.channel.pushToOwnerChannel(context, "reminder:$key", text, trigger.channelPeer)
         store.mark(key, TriggerWindowState.Delivered)
         store.retireDeliveredOneShots()
     }

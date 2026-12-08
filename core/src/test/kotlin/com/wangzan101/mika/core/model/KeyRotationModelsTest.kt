@@ -55,6 +55,7 @@ class KeyRotationModelsTest {
         val response = requestWithKeyRotation(
             nextKey = { listOf("A", "B", "A")[pick++] },
             rejected = { key, _, _ -> rejected += key },
+            mapError = { _, _, _ -> ModelError.Auth() },
         ) { key -> attempted += key; RawResponse(401, null, "{}") }
         assertEquals(401, response.status)
         assertEquals(listOf("A", "B"), attempted)

@@ -82,8 +82,7 @@ import com.wangzan101.mika.ui.components.TileTone
 import com.wangzan101.mika.ui.components.focusHighlightTarget
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
-import com.wangzan101.mika.wechat.WechatConnectionState
-import com.wangzan101.mika.telegram.TelegramConnectionState
+import com.wangzan101.mika.channel.ChannelConnectionState
 import com.wangzan101.mika.telegram.ui.TelegramEntryStatus
 import com.wangzan101.mika.telegram.ui.TelegramSettingsScreen
 import kotlinx.coroutines.Dispatchers
@@ -602,8 +601,8 @@ internal fun SettingsContent(
     onOpenPhoneOps: () -> Unit = {},
     onOpenCalls: () -> Unit = {},
     onOpenMessagingChannels: () -> Unit = {},
-    wechatState: WechatConnectionState = WechatConnectionState.NeedsBinding,
-    telegramState: TelegramConnectionState = TelegramConnectionState.NeedsBinding,
+    wechatState: ChannelConnectionState = ChannelConnectionState.NeedsBinding,
+    telegramState: ChannelConnectionState = ChannelConnectionState.NeedsBinding,
     discord: com.wangzan101.mika.discord.DiscordRuntime? = null,
     slack: com.wangzan101.mika.slack.SlackRuntime? = null,
     /** 「主动能力」的入口,在「微信」和「任务运行」之间。 */

@@ -141,7 +141,11 @@ fun AdvancedSettings() {
     }
     AdvancedSection(
         status = status, networkAllowed = network, isolationIssue = state.isolationIssue != null,
-        onNetworkChange = { state.networkAllowed = it; network = it },
+        onNetworkChange = {
+            state.networkAllowed = it
+            network = it
+            if (it) RuntimePreparer.ensure(context, retryFailed = true)
+        },
         usage = usage,
         onOpenTerminal = { w ->
             val pid = w.projectId

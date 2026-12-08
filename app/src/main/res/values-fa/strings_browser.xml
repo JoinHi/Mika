@@ -28,6 +28,7 @@
     <string name="browser_downloads">دانلودها</string>
     <string name="browser_download_started">در حال دانلود %1$s</string>
     <string name="browser_download_failed_start">دانلود این فایل ممکن نیست</string>
+    <string name="browser_download_too_large">این فایل برای دانلود بیش از حد بزرگ است</string>
     <string name="browser_download_empty">هنوز دانلودی وجود ندارد</string>
     <string name="browser_download_running">در حال دانلود…</string>
     <string name="browser_download_done">دانلود شد</string>

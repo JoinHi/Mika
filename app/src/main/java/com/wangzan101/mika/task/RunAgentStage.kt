@@ -1,5 +1,7 @@
 package com.wangzan101.mika.task
 
+import com.wangzan101.mika.core.agent.RetryingChatModel
+import com.wangzan101.mika.diag.MikaLog
 import android.os.Build
 import android.util.Log
 import android.view.Display
@@ -68,13 +70,13 @@ internal suspend fun TaskRun.assembleAgent(a: RunAssembly, m: RunModels, ph: Run
     val tools = t.tools
     // 主动能力从通知里攒下、够格带进任务的那一段:只给用户在手机上发起的任务(不给定时、渠道、电脑交来的,也不给条件检查和子任务);
     // 主动能力没开时不去碰它(连对象都不建)
-    val observed = if (provenance.origin == RunOrigin.Ui && !conditionCheck && FeatureFlags.get(service).proactive()) {
+    val observed = if (OriginCapabilities.of(provenance.origin).notices && !conditionCheck && FeatureFlags.get(service).proactive()) {
         try {
             (service.application as MikaApp).proactive.observedForTasks()
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "could not read what was gathered from notifications: ${e.javaClass.simpleName}")
+            MikaLog.w(TAG, "could not read what was gathered from notifications: ${e.javaClass.simpleName}")
             null
         }
     } else null
@@ -84,7 +86,7 @@ internal suspend fun TaskRun.assembleAgent(a: RunAssembly, m: RunModels, ph: Run
     val miniAppIndex = if (com.wangzan101.mika.miniapp.MiniApps.indexWanted(provenance.origin, runSpec.miniappScope, conditionCheck)) {
         withContext(Dispatchers.IO) {
             runCatching { com.wangzan101.mika.miniapp.MiniApps.get(service).index(goal, conversationId, runSpec.miniappScope) }
-                .onFailure { Log.w(TAG, "could not build the mini app index", it) }.getOrNull()
+                .onFailure { MikaLog.w(TAG, "could not build the mini app index", it) }.getOrNull()
         }
     } else null
 
@@ -152,7 +154,10 @@ internal suspend fun TaskRun.assembleAgent(a: RunAssembly, m: RunModels, ph: Run
     loop = agent
     liveFeed = agent.events.subscribe(liveEvents)
     mcpExternalId?.let { mcpEvents = (service.application as MikaApp).remoteTasks.attach(it, agent.events) }
-    kit = LearnKit(switches, memory, utterances, tools, agent, catalog, knowledge, model, light, runStore, agent.flags.replay, priorTurns)
+    // 收尾和学习都是主循环之外的一次性调用:带上各自的备援链和重试
+    kit = LearnKit(switches, memory, utterances, tools, agent, catalog, knowledge,
+        RetryingChatModel(listOf(model) + m.mainFallbacks), light?.let { RetryingChatModel(listOf(it) + lightFallbacks) },
+        runStore, agent.flags.replay, priorTurns)
     return agent
 }
 
@@ -179,7 +184,7 @@ internal suspend fun TaskRun.assembleTakeover(a: RunAssembly, agent: AgentLoop, 
             // 交出去的若是目标 App,按目标所属的那份算;别的按本来那份
             val user = p.screen.target.value?.takeIf { it.packageName == packageName }?.let { phoneRuntime.copyUser(it.userId) }
             if (on) {
-                if (!p.audio.release(packageName, user)) Log.w(TAG, "could not restore sound of $packageName for takeover")
+                if (!p.audio.release(packageName, user)) MikaLog.w(TAG, "could not restore sound of $packageName for takeover")
             } else {
                 p.audio.opened(packageName, user)
             }
@@ -187,12 +192,12 @@ internal suspend fun TaskRun.assembleTakeover(a: RunAssembly, agent: AgentLoop, 
         override fun unmute(packageName: String) {
             val p = phone ?: return
             val user = p.screen.target.value?.takeIf { it.packageName == packageName }?.let { phoneRuntime.copyUser(it.userId) }
-            if (!p.audio.unmute(packageName, user)) Log.w(TAG, "could not restore sound of $packageName from pip takeover")
+            if (!p.audio.unmute(packageName, user)) MikaLog.w(TAG, "could not restore sound of $packageName from pip takeover")
         }
         override fun muteAgain(packageName: String) {
             val p = phone ?: return
             val user = p.screen.target.value?.takeIf { it.packageName == packageName }?.let { phoneRuntime.copyUser(it.userId) }
-            if (!p.audio.muteAgain(packageName, user)) Log.w(TAG, "could not mute again $packageName from pip takeover")
+            if (!p.audio.muteAgain(packageName, user)) MikaLog.w(TAG, "could not mute again $packageName from pip takeover")
         }
         override fun watchInput(packageName: String) {
             counting?.cancel()

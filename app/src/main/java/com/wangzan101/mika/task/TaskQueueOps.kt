@@ -115,6 +115,18 @@ internal fun TaskService.channelFor(peer: ChannelPeer, scheduled: Boolean = fals
     }
 }
 
+/**
+ * 在渠道里建的计划到点时带着建它的渠道;那个渠道现在还认这个主人和对话才发回去,
+ * 否则(解绑、换了主人)退回今天的做法:结果留在本机。
+ */
+internal fun TaskService.triggerChannelPeer(intent: android.content.Intent): ChannelPeer? {
+    val id = intent.getStringExtra(TaskService.EXTRA_CHANNEL_ID) ?: return null
+    val peer = ChannelPeer(id, intent.getStringExtra(TaskService.EXTRA_PEER_ID).orEmpty(),
+        intent.getStringExtra(TaskService.EXTRA_TRIGGER_CHANNEL_THREAD).orEmpty())
+    val channel = (application as com.wangzan101.mika.MikaApp).channels.channelFor(id) ?: return null
+    return peer.takeIf { runCatching { channel.isAlive(it) }.getOrDefault(false) }
+}
+
 internal fun TaskService.acknowledgeChannel(peer: ChannelPeer?, messageId: String?) {
     if (peer != null && messageId != null) channelFor(peer).acknowledge(messageId)
 }
@@ -125,6 +137,8 @@ internal fun TaskService.acknowledgeChannel(peer: ChannelPeer?, messageId: Strin
  */
 internal fun TaskService.acceptChannel(run: TaskRun) {
     val peer = run.channelPeer ?: return
+    // 定时计划到点发回渠道的任务不是主人刚发的消息,不回「已收到」
+    if (run.provenance.origin == com.wangzan101.mika.core.run.RunOrigin.Trigger) return
     scope.launch(start = CoroutineStart.UNDISPATCHED) {
         outbox.deliver(channelFor(peer), peer,
             Delivery.Notice(RunDeliveryIds.accepted(run.key), peer.threadId, tr(R.string.channel_task_accepted)))

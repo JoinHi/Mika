@@ -115,6 +115,9 @@ class StdioMcpClientTest {
             }
         }
 
+        /** 模拟进程退出:输出流关闭。 */
+        fun crash() { runCatching { fromServer.close() } }
+
         override fun close() {
             runCatching { toServer.close() }
             runCatching { fromServer.close() }
@@ -172,6 +175,30 @@ class StdioMcpClientTest {
             val result = endpoint.call("search", buildJsonObject {})
             assertFalse(result.text, result.isError)
             assertEquals("found", result.text)
+        } finally { endpoint.close() }
+    }
+
+    @Test(timeout = 20_000) fun exitedProcessFailsLaterCallsAtOnceAndReconnects() = runBlocking {
+        val launched = mutableListOf<FakeProcess>()
+        val launcher = McpStdioLauncher { _, _, _ -> FakeProcess().also { launched += it } }
+        suspend fun connect() = StdioMcpEndpoint.connect("local", listOf("fake-server"), launcher, "test", timeoutSec = 600).getOrThrow()
+        // 不重连时:进程退出后的调用立即失败,不等满 600 秒
+        val raw = connect()
+        launched.last().crash()
+        while (raw.alive) kotlinx.coroutines.delay(10)
+        val failed = raw.call("search", buildJsonObject {})
+        assertTrue(failed.isError)
+        raw.close()
+        // 任务里用的连接:下一次调用先重新启动、握手,再发
+        val first = connect()
+        val endpoint = ResilientMcpEndpoint(first) { connect() }
+        try {
+            launched.last().crash()
+            while (first.alive) kotlinx.coroutines.delay(10)
+            val result = endpoint.call("search", buildJsonObject {})
+            assertFalse(result.text, result.isError)
+            assertEquals("found", result.text)
+            assertEquals(3, launched.size)
         } finally { endpoint.close() }
     }
 

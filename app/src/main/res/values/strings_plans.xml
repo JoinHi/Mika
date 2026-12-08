@@ -137,4 +137,6 @@
     <string name="plans_none_completed">No completed one-off tasks yet</string>
     <string name="plans_exit_after_title">Quit Mika after scheduled tasks finish</string>
     <string name="plans_exit_after_sub">When a scheduled task finishes and nothing else is running, Mika quits and stops its background services, including the computer connection and WeChat. The next scheduled task still runs on time; open Mika to bring everything back.</string>
+    <string name="plans_screen_off_unsupported">This phone can\'t run while locked (below Android 13). Phone steps wait until you unlock</string>
+    <string name="plans_screen_off_unsupported_value">Not supported</string>
 </resources>

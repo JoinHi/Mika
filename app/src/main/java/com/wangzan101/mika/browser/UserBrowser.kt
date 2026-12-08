@@ -18,8 +18,10 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewDatabase
+import com.wangzan101.mika.cap.web.DataUrl
 import com.wangzan101.mika.cap.web.LoginProbe
 import com.wangzan101.mika.cap.web.LoginState
+import com.wangzan101.mika.cap.web.PageScript
 import com.wangzan101.mika.cap.web.SiteRegistry
 import com.wangzan101.mika.cap.web.WebSites
 import com.wangzan101.mika.cap.web.WebTab
@@ -27,14 +29,22 @@ import com.wangzan101.mika.core.cap.web.ExternalLink
 import com.wangzan101.mika.core.cap.web.WebUrlPolicy
 import com.wangzan101.mika.core.screen.uistate.PageDialog
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.IdentityHashMap
 import java.util.UUID
 
 /**
@@ -120,6 +130,12 @@ class UserBrowser private constructor(private val app: Context) {
     private val loginFor = HashMap<WebTab, String?>()
     /** 每个标签各自的登录探测任务。 */
     private val probes = HashMap<WebTab, Runnable>()
+    /** 每个标签此刻还没做完的本地(blob:、data:)下载;标签关掉、换掉、交给任务时一起取消。 */
+    private val localDownloads = IdentityHashMap<WebTab, MutableSet<Job>>()
+    /** 每个标签读 blob:、取下载名用的页面脚本(只装下载要用的部分);标签建好时就注册,第一页起在。 */
+    private val scripts = IdentityHashMap<WebTab, PageScript>()
+    /** 同时在读的本地下载至多这么多个:每个最多在内存里过一遍 [PageDownloads.MAX_BYTES],不一起拉满。 */
+    private val localSlots = Semaphore(LOCAL_DOWNLOAD_SLOTS)
 
     private val _page = MutableStateFlow<BrowserPage?>(null)
     /** 为 null 时没有打开的网页(显示起始页)。 */
@@ -320,11 +336,13 @@ class UserBrowser private constructor(private val app: Context) {
         loginFor.clear()
         opener = null
         tab?.takeIf { it !in openTabs }?.let { popup ->
+            release(popup)
             if (!loans.closing(popup)) popup.destroy() else handedOff(popup)
         }
         val all = openTabs.toList()
         openTabs.clear()
         all.forEach { t ->
+            release(t)
             if (!loans.closing(t)) t.destroy() else handedOff(t)
         }
         loans.withdraw()
@@ -357,6 +375,7 @@ class UserBrowser private constructor(private val app: Context) {
             openTabs.remove(prev)
             loginFor.remove(prev)
             probes.remove(prev)?.let(main::removeCallbacks)
+            release(prev)
             handedOff(prev)
         }
         tab = target
@@ -374,6 +393,7 @@ class UserBrowser private constructor(private val app: Context) {
         openTabs.removeAt(index)
         loginFor.remove(t)
         probes.remove(t)?.let(main::removeCallbacks)
+        release(t)
         // 只借出/看着的标签才走借出逻辑;关后台标签不该把当前页答应借出的那份作废
         val handed = if (t === tab || loans.current?.tab === t) loans.closing(t) else false
         if (!handed) t.destroy() else handedOff(t)
@@ -621,6 +641,7 @@ class UserBrowser private constructor(private val app: Context) {
             }
         }
         t.listener = listener
+        scripts[t] = PageScript(t, downloadsOnly = true).also { it.registerDocumentStart() }
     }
 
     private fun refresh() {
@@ -641,6 +662,10 @@ class UserBrowser private constructor(private val app: Context) {
             if (tab === this@UserBrowser.tab) refresh()
         }
 
+        /** 主文档开始换页:这一页上还没读完的 blob:/data: 下载不必再接着读。 */
+        override fun onNavigationStarted(tab: WebTab) {
+            cancelLocalDownloads(tab)
+        }
         override fun onPageFinished(tab: WebTab) {
             publishTabs()
             val url = tab.view.url ?: return
@@ -726,10 +751,47 @@ class UserBrowser private constructor(private val app: Context) {
             if (tab === this@UserBrowser.tab) _notice.value = tr(R.string.browser_blocked_app_link)
         }
 
+        /** 页面自己触发的下载:http(s) 交给系统下载(或带 Cookie 由应用下载);blob: 让页面读出;data: 直接解。 */
         override fun onDownload(tab: WebTab, url: String, userAgent: String, contentDisposition: String?, mime: String?) {
+            // 协议名大小写统一后再分流:判类型、判 Cookie、交给系统下载用同一个地址
+            val target = PageDownloads.normalized(url)
+            val kind = PageDownloads.kind(target) ?: run {
+                if (tab === this@UserBrowser.tab) _notice.value = tr(R.string.browser_download_failed_start)
+                return
+            }
+            // 本地读取先挂上再放协程跑,挂完才可能被取消:免得刚记上就已经结束、留下一条没用的记录
+            val job = if (kind == PageDownloads.Kind.WEB) null else {
+                scope.launch(start = CoroutineStart.LAZY) {
+                    localSlots.withPermit {
+                        val saved = try {
+                            localSave(tab, kind, target, contentDisposition, mime)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            Log.w(TAG, "download failed", e)
+                            PageDownloads.LocalSave(null)
+                        }
+                        noticeFor(tab, saved)
+                    }
+                }.also { localDownloads.getOrPut(tab) { mutableSetOf() }.add(it) }
+            }
+            if (job != null) {
+                job.invokeOnCompletion {
+                    main.post { settled(tab, job) }
+                }
+                job.start()
+                return
+            }
             scope.launch {
-                val name = withContext(Dispatchers.IO) { downloads.enqueue(url, userAgent, contentDisposition, mime) }
-                _notice.value = if (name != null) tr(R.string.browser_download_started, name) else tr(R.string.browser_download_failed_start)
+                val saved = try {
+                    PageDownloads.LocalSave(withContext(Dispatchers.IO) { downloads.enqueue(target, userAgent, contentDisposition, mime) })
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w(TAG, "download failed", e)
+                    PageDownloads.LocalSave(null)
+                }
+                noticeFor(tab, saved)
             }
         }
 
@@ -770,6 +832,56 @@ class UserBrowser private constructor(private val app: Context) {
         }
     }
 
+    /**
+     * 读一个本地(blob:、data:)下载并保存;标签在这期间关掉、换了主文档或交给任务时,
+     * 等到读的这一步回来发现标签已作废,就不保存(取消已由 [cancelLocalDownloads] 发出)。
+     */
+    private suspend fun localSave(
+        tab: WebTab, kind: PageDownloads.Kind, url: String, contentDisposition: String?, mime: String?,
+    ): PageDownloads.LocalSave = coroutineScope {
+        val script = scripts[tab] ?: return@coroutineScope PageDownloads.LocalSave(null)
+        // blob: 先开始读、同时取名:不为取名耽搁读取
+        val read = if (kind == PageDownloads.Kind.BLOB) async { script.readBlob(url, PageDownloads.MAX_BYTES) } else null
+        val pageName = script.downloadName(url)
+        if (tab.destroyed || tab.crashed) return@coroutineScope PageDownloads.LocalSave(null).also { read?.cancel() }
+        when (kind) {
+            PageDownloads.Kind.DATA -> downloads.saveDataUrl(url, contentDisposition, pageName)
+            PageDownloads.Kind.BLOB -> when (val r = read!!.await()) {
+                is PageScript.Blob.Ok -> downloads.saveBytes(r.bytes, contentDisposition, pageName, r.mime ?: mime)
+                is PageScript.Blob.Failed -> PageDownloads.LocalSave(null, tooLarge = r.error == DataUrl.TOO_LARGE)
+            }
+            PageDownloads.Kind.WEB -> PageDownloads.LocalSave(null)
+        }
+    }
+
+    /** 提示只落在发起下载的那个标签还看着的时候,免得串到别的标签上。 */
+    private fun noticeFor(tab: WebTab, saved: PageDownloads.LocalSave) {
+        if (tab !== this.tab) return
+        _notice.value = when {
+            saved.name != null -> tr(R.string.browser_download_started, saved.name)
+            saved.tooLarge -> tr(R.string.browser_download_too_large)
+            else -> tr(R.string.browser_download_failed_start)
+        }
+    }
+
+    /** 本地下载结束(完成、失败或被取消)后去掉它在 [tab] 名下的记录。 */
+    private fun settled(tab: WebTab, job: Job) {
+        val jobs = localDownloads[tab] ?: return
+        jobs -= job
+        if (jobs.isEmpty()) localDownloads.remove(tab)
+    }
+
+    /** 标签关掉、换了主文档或交给任务时:取消它还没做完的本地读取,别在后台白读、也别再保存。 */
+    private fun cancelLocalDownloads(t: WebTab) {
+        localDownloads.remove(t)?.forEach { it.cancel() }
+    }
+
+    /** 标签不再归这里(关掉、交给任务):取消本地下载,丢掉它的页面脚本。 */
+    private fun release(t: WebTab) {
+        cancelLocalDownloads(t)
+        scripts.remove(t)
+    }
+
     /** 关掉弹出的窗口,回到打开它的那一页;没有弹窗时返回 false。 */
     private fun closePopup(): Boolean {
         val o = opener ?: return false
@@ -780,6 +892,7 @@ class UserBrowser private constructor(private val app: Context) {
         tab?.let { popup ->
             loginFor.remove(popup)
             probes.remove(popup)?.let(main::removeCallbacks)
+            release(popup)
             loans.swapped(popup, o)
             popup.destroy()
         }
@@ -842,6 +955,8 @@ class UserBrowser private constructor(private val app: Context) {
         private const val PROBE_DELAY_MS = 1_500L
         private const val PROBE_RETRIES = 3
         private const val CONFIRM_WAIT_MS = 2_500L
+        /** 同时读几个本地下载(见 [localSlots])。 */
+        private const val LOCAL_DOWNLOAD_SLOTS = 2
         /** 收下的网站图标至少这么大,存的时候至多这么大(像素)。 */
         private const val MIN_ICON_PX = 16
         private const val MAX_ICON_PX = 128

@@ -28,6 +28,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.wangzan101.mika.R
+import com.wangzan101.mika.device.CredentialUnlock
 import com.wangzan101.mika.device.ui.DeviceAccessSection
 import com.wangzan101.mika.i18n.tr
 import com.wangzan101.mika.settings.DeviceAccessSettings
@@ -59,7 +60,7 @@ internal fun ScreenOffSetupCard(settings: DeviceAccessSettings, showAlarm: Boole
         onPauseOrDispose {}
     }
     val system = remember(resumes) { readSystem(context) }
-    val readiness = ScreenOffReadiness(system.exactAlarm, system.battery, unlockReadiness(config, system.deviceSecure))
+    val readiness = ScreenOffReadiness(system.exactAlarm, system.battery, unlockReadiness(config, system.deviceSecure, CredentialUnlock.supported()))
     var configuring by remember { mutableStateOf(false) }
     var openFailed by remember { mutableStateOf(false) }
     fun open(vararg intents: Intent) {
@@ -108,6 +109,7 @@ internal fun ScreenOffSetupCard(settings: DeviceAccessSettings, showAlarm: Boole
                 PlanUnlockReadiness.NeedsCredential -> R.string.plans_screen_off_needs_setup
                 PlanUnlockReadiness.Blocked -> R.string.plans_screen_off_blocked
                 PlanUnlockReadiness.Off -> R.string.plans_screen_off_disabled
+                PlanUnlockReadiness.Unsupported -> R.string.plans_screen_off_unsupported
             }),
             onClick = { configuring = true },
             modifier = Modifier.testTag("plan-screen-off-unlock"),
@@ -116,6 +118,7 @@ internal fun ScreenOffSetupCard(settings: DeviceAccessSettings, showAlarm: Boole
                 PlanUnlockReadiness.Ready -> RowValue(tr(R.string.state_on), ValueTone.Ok)
                 PlanUnlockReadiness.NeedsCredential, PlanUnlockReadiness.Blocked -> RowValue(tr(R.string.plans_screen_off_fix), ValueTone.Warn)
                 PlanUnlockReadiness.Off -> RowValue(tr(R.string.state_off))
+                PlanUnlockReadiness.Unsupported -> RowValue(tr(R.string.plans_screen_off_unsupported_value), ValueTone.Warn)
             }
             RowChevron()
         }

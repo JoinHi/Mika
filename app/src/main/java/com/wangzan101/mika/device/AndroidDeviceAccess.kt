@@ -32,6 +32,14 @@ class AndroidDeviceAccess(context: Context, helper: () -> IMikaShell?) {
     val access = DeviceAccess(AndroidDeviceAccessPort(context, helper), settings)
 }
 
+/**
+ * 锁屏上输凭据(读凭据页、往 SystemUI 定向注入)要安卓 13 起才有的可信虚拟屏和逐屏无障碍窗口。
+ * 更早的系统设了 PIN、密码锁屏时锁屏不能自动运行;滑动解锁或没设锁屏的照常 dismiss。设置页按这里如实显示。
+ */
+object CredentialUnlock {
+    fun supported(sdk: Int = Build.VERSION.SDK_INT): Boolean = sdk >= Build.VERSION_CODES.TIRAMISU
+}
+
 internal class AndroidDeviceAccessPort(context: Context, private val helper: () -> IMikaShell?) : DeviceAccessPort {
     /** 锁屏和凭据页都在主屏上:「亮着」看主屏,不看任意显示组。 */
     private val mainScreen = MainScreen(context)
@@ -52,7 +60,7 @@ internal class AndroidDeviceAccessPort(context: Context, private val helper: () 
      */
     override suspend fun revealCredentialFromLockscreen(afterWake: Boolean, authorized: () -> Boolean): Boolean =
         withContext(Dispatchers.IO) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@withContext false
+            if (!CredentialUnlock.supported()) return@withContext false
             val service = ScreenAccessibility.instance.value ?: return@withContext false
             val deadline = SystemClock.elapsedRealtime() + if (afterWake) PANEL_WAIT_MS else 0
             fun active() = mainScreen.on && keyguard.isKeyguardLocked && keyguard.isDeviceLocked && keyguard.isDeviceSecure
@@ -89,7 +97,7 @@ internal class AndroidDeviceAccessPort(context: Context, private val helper: () 
      * 只认大面积目标,「取消」「紧急呼叫」等小文字链接被排除;没有符合条件的就不点。
      */
     override suspend fun revealCredentialFallback(): Boolean = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return@withContext false
+        if (!CredentialUnlock.supported()) return@withContext false
         if (!mainScreen.on || !keyguard.isKeyguardLocked || !keyguard.isDeviceLocked) return@withContext false
         val service = ScreenAccessibility.instance.value ?: return@withContext false
         for (keyguardRoot in keyguardRoots(service).roots) {
@@ -183,7 +191,7 @@ internal class AndroidDeviceAccessPort(context: Context, private val helper: () 
 
     private fun scanCredentialFields(): CredentialScan? {
         if (!mainScreen.on || !keyguard.isKeyguardLocked || !keyguard.isDeviceLocked) return null
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        if (!CredentialUnlock.supported()) {
             return CredentialScan(emptyList(), listOf("api_below_33"))
         }
         val service = ScreenAccessibility.instance.value

@@ -21,8 +21,10 @@ class RunStoreTest {
     @get:Rule val tmp = TemporaryFolder()
 
     private var clock = 1_760_000_000_000L
-    private fun store(keep: Int = 30, external: File? = null, encode: (ByteArray) -> ByteArray? = { png -> png + byteArrayOf(9) }) =
-        RunStore(tmp.root.resolve("files"), { external }, keep, { clock }, encode)
+    private fun store(
+        keep: Int = 30, external: File? = null, keepDays: Int = 0, maxBytes: Long = Long.MAX_VALUE,
+        encode: (ByteArray) -> ByteArray? = { png -> png + byteArrayOf(9) },
+    ) = RunStore(tmp.root.resolve("files"), { external }, keep, { clock }, keepDays, maxBytes, encode)
 
     @Test fun exportsUsageAndCompactionFromExistingRunInRecordedOrder() {
         val id = "20250102-030405-abc123"
@@ -149,6 +151,36 @@ class RunStoreTest {
         ids.take(5).forEach { assertFalse(tmp.root.resolve("files/runs/$it").exists()) }
     }
 
+    // 7 天内的全部留着(超过 30 次也留),更早的只留最近 30 次
+    @Test fun keepsEverythingWithinDaysAndAtLeastLatestCount() {
+        val day = 24L * 60 * 60 * 1000
+        val s = store(keep = 3, keepDays = 7)
+        val old = (1..5).map { clock += 1_000; s.open("旧 $it").also { h -> h.close() }.runId }
+        clock += 10 * day
+        val fresh = (1..5).map { clock += 1_000; s.open("新 $it").also { h -> h.close() }.runId }
+        assertEquals(fresh.reversed(), s.list().map { it.id })
+        old.forEach { assertFalse(tmp.root.resolve("files/runs/$it").exists()) }
+        clock += 10 * day
+        s.open("再后来").close()
+        assertEquals(3, s.list().size)
+    }
+
+    // 总字节超了从最旧的删起,正在写的那次不删
+    @Test fun byteLimitEvictsOldestButNeverTheOpenRun() {
+        val s = store(keep = 30, keepDays = 7, maxBytes = 3_000)
+        val ids = (1..4).map {
+            clock += 1_000
+            s.open("任务 $it").also { h -> h.media(1, ByteArray(1_000)); h.close() }.runId
+        }
+        val left = s.list().map { it.id }
+        assertTrue(ids.last() in left)
+        assertTrue(ids.first() !in left)
+        assertTrue(tmp.root.resolve("files/runs").walkTopDown().filter { it.isFile }.sumOf { it.length() } <= 3_000 + 2_000)
+        val open = s.open("很大")
+        assertTrue(open.runId in s.list().map { it.id })
+        open.close()
+    }
+
     @Test fun eventsRoundTrip() {
         val s = store()
         val h = s.open("g")
@@ -186,18 +218,16 @@ class RunStoreTest {
         assertTrue(goal.contains("***"))
     }
 
-    @Test fun slowEncoderNeverBlocksCallerAndDropsOldestFrames() {
+    /** 编码器一直卡着(不放行就不回来):调用方的这些调用都能返回,就证明没被它挡住,不量墙钟。 */
+    @Test(timeout = 20_000) fun slowEncoderNeverBlocksCallerAndDropsOldestFrames() {
         val release = CountDownLatch(1)
         val entered = CountDownLatch(1)
-        val s = store(encode = { png -> entered.countDown(); release.await(5, TimeUnit.SECONDS); png })
+        val s = store(encode = { png -> entered.countDown(); release.await(); png })
         val h = s.open("g")
-        val t0 = System.nanoTime()
         h.media(1, byteArrayOf(1))
         assertTrue(entered.await(5, TimeUnit.SECONDS)) // 写线程卡在第 1 张上
         for (id in 2..20) h.media(id, byteArrayOf(id.toByte()))
         repeat(50) { h.event(RunEvent.State(clock, "x", "$it")) }
-        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - t0)
-        assertTrue("caller blocked for $elapsedMs ms", elapsedMs < 1_000)
         release.countDown()
         h.close()
         val saved = (1..20).filter { s.screen(h.runId, it) != null }

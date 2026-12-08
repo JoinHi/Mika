@@ -4,7 +4,7 @@
     <string name="plugins_install">Eklenti yükle</string>
     <string name="plugins_installing">Yükleniyor…</string>
     <string name="plugins_empty">Henüz eklenti yok</string>
-    <string name="plugins_empty_sub">Mika\'nın okuyabileceği beceriler eklemek için bir eklenti zip\'i yükleyin. Bir eklenti, uygulama ayarlarını değiştiremez veya diğer verilerinizi okuyamaz.</string>
+    <string name="plugins_empty_sub">Mika\'nın okuyabileceği beceriler eklemek için bir eklenti zip\'i yükleyin. Yalnızca beceri içeren bir eklenti sadece metindir ve verilerinizi okuyamaz. Betik araçları olan veya istemi yeniden yazan bir eklenti betiklerini Mika olarak çalıştırır; bu yüzden konuşmalarınızı, belleğinizi ve model anahtarlarınızı okuyabilir, Mika\'nın verilerini ve ayarlarını değiştirebilir. Yalnızca güvendiğiniz eklentileri yükleyin.</string>
     <string name="plugins_enabled">Etkin</string>
     <string name="plugins_skills">Beceriler</string>
     <string name="plugins_no_skills">Beceri yok</string>
@@ -33,9 +33,17 @@
     <string name="env_vars_name">Ad</string>
     <string name="env_vars_value">Değer</string>
     <string name="env_vars_empty">Henüz ortam değişkeni yok</string>
+    <string name="env_vars_empty_sub">Buraya eklenen değişkenler, eklenti betikleri ve istem kancaları çalışırken onlara aktarılır.</string>
+    <string name="env_vars_edit">Değişkeni düzenle</string>
+    <string name="env_vars_delete_title">Değişken silinsin mi?</string>
+    <string name="env_vars_delete_body">“%1$s” kaldırılsın mı? Eklenti betikleri ve istem kancaları artık bu değişkeni almayacak.</string>
+    <string name="env_vars_value_hidden">Gizli değer</string>
+    <string name="env_vars_name_placeholder">örn. MIKA_TRANSLATE_KEY</string>
+    <string name="env_vars_name_invalid">Ad “=” veya satır sonu içeremez.</string>
+    <string name="env_vars_overwrite_hint">Bu adda bir değişken zaten var ve kaydedildiğinde değiştirilecek.</string>
     <string name="plugins_disclosure_title">Bu eklenti ne yapabilir</string>
     <string name="plugins_disclosure_prompt">Sistem istemini yeniden yazar</string>
-    <string name="plugins_disclosure_reads">Konuşmalarınızı, belleği ve model anahtarlarını okuyabilir</string>
+    <string name="plugins_disclosure_reads">Betikleri Mika olarak çalışır: konuşmalarınızı, belleğinizi ve model anahtarlarınızı okuyabilir, Mika\'nın verilerini ve ayarlarını değiştirebilir. Yalnızca güveniyorsanız tutun.</string>
     <string name="plugins_rules">İstem kuralları</string>
     <string name="plugins_rules_view">Görüntüle</string>
     <string name="plugins_rules_restore">Varsayılanı geri yükle</string>

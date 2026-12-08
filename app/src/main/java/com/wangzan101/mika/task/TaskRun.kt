@@ -45,7 +45,7 @@ import com.wangzan101.mika.core.run.ManualControl
 import com.wangzan101.mika.core.run.RunInbox
 import com.wangzan101.mika.core.run.RunOrigin
 import com.wangzan101.mika.core.run.RunProvenance
-import com.wangzan101.mika.core.model.usage.DeepSeekPriceCache
+import com.wangzan101.mika.core.model.usage.PriceBook
 import com.wangzan101.mika.core.model.usage.RunUsageTally
 import com.wangzan101.mika.i18n.tr
 import com.wangzan101.mika.memory.MemoryRuntime
@@ -107,7 +107,7 @@ internal fun taskTranscribePort(
     }
 }
 
-private val deepSeekPrices by lazy { DeepSeekPriceCache(ProviderStore.modelHttp) }
+private val priceBook by lazy { PriceBook(ProviderStore.modelHttp) }
 
 /**
  * 一个任务的全部状态:虚拟屏、循环、关卡、接管、静音、监视。[TaskService] 只管服务生命周期、意图分发与通知。
@@ -728,13 +728,13 @@ class TaskRun(
                 }
                 c.record?.let { r ->
                     apps?.let { r.event(RunEvent.State(System.currentTimeMillis(), "apps_after_task", it.detail)) }
-                    val cost = c.tally.deepSeekCost?.let { usage ->
-                        val table = if (usage.hasUsage()) {
-                            withTimeoutOrNull(2_000L) { deepSeekPrices.prices() }.also {
-                                if (it == null && BuildConfig.DEBUG) Log.d(TAG, "DeepSeek 价目表暂不可用")
+                    val cost = c.tally.cost?.let { usage ->
+                        val tables = usage.tariffsWithUsage().associateWith { id ->
+                            withTimeoutOrNull(2_000L) { priceBook.table(id) }.also {
+                                if (it == null && BuildConfig.DEBUG) Log.d(TAG, "$id 价目表暂不可用")
                             }
-                        } else null
-                        usage.estimate(table)
+                        }
+                        usage.estimate(tables)
                     }
                     r.event(c.tally.event(System.currentTimeMillis(), cost))
                     r.close()

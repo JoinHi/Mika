@@ -117,8 +117,20 @@ class MemoryViewModel(
     fun search(q: String) = local.update { it.copy(query = q) }
     fun dismissMessage() = local.update { it.copy(message = null) }
 
-    fun edit(id: String, content: String, keywords: List<String>) =
-        report(store.update(id, content, keywords, MemorySource("manual", atMs = clock())).exceptionOrNull())
+    /** 手写新增([id] 为 null)或改一条([id] 给出):过了返回 null,没过返回原因给输入框自己显示(框还开着,打的字不丢)。 */
+    fun save(id: String?, kind: MemoryKind, content: String, keywords: List<String>): String? {
+        val source = MemorySource("manual", atMs = clock())
+        val result = if (id == null) store.add(kind, content, keywords, source) else store.update(id, content, keywords, source)
+        return when ((result.exceptionOrNull() as? MemoryRejected)?.code) {
+            null -> null
+            "sensitive" -> tr(R.string.memory_sensitive)
+            "too_long" -> tr(R.string.memory_too_long)
+            "memory_full" -> tr(R.string.memory_full)
+            "unavailable" -> tr(R.string.memory_unavailable)
+            else -> tr(R.string.memory_not_changed)
+        }
+    }
+
     fun setPinned(id: String, pinned: Boolean) = store.setPinned(id, pinned)
     fun delete(id: String) {
         if (store.forget(id).isSuccess) onForgotten(id)
@@ -133,9 +145,6 @@ class MemoryViewModel(
         if (item.replaces.isNullOrBlank()) delete(id) else store.revertPending(id)
     }
 
-    fun add(kind: MemoryKind, content: String, keywords: List<String>) =
-        report(store.add(kind, content, keywords, MemorySource("manual", atMs = clock())).exceptionOrNull())
-
     fun requestClear() = local.update { it.copy(clearStage = 1) }
     fun cancelClear() = local.update { it.copy(clearStage = 0) }
     fun confirmClear() {
@@ -149,18 +158,6 @@ class MemoryViewModel(
 
     /** 删掉一条任务摘要(跨会话检索用的经验缓存)。 */
     fun deleteTask(id: String) { taskMemory?.forget(id) }
-
-    private fun report(e: Throwable?) {
-        val msg = when ((e as? MemoryRejected)?.code) {
-            null -> null
-            "sensitive" -> tr(R.string.memory_sensitive)
-            "too_long" -> tr(R.string.memory_too_long)
-            "memory_full" -> tr(R.string.memory_full)
-            "unavailable" -> tr(R.string.memory_unavailable)
-            else -> tr(R.string.memory_not_changed)
-        }
-        if (msg != null) local.update { it.copy(message = msg) }
-    }
 
     private fun filtered(items: List<MemoryItem>, query: String): List<MemoryItem> =
         if (query.isBlank()) items.sortedByDescending { it.updatedAt }

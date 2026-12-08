@@ -9,7 +9,6 @@
     <string name="appaccess_refreshing">Mengategorikan…</string>
     <string name="appaccess_refresh">Segarkan daftar aplikasi</string>
     <string name="appaccess_recommend">Disarankan diblokir</string>
-    <string name="appaccess_recommend_count">Disarankan diblokir · %1$d</string>
     <string name="appaccess_allow_all">Izinkan semua</string>
     <string name="appaccess_risk_note">Pengoperasian otomatis bisa menyebabkan pembatasan akun pada aplikasi ini; blokir yang tidak Anda perlukan.</string>
     <string name="appaccess_blocked">Diblokir</string>
@@ -50,4 +49,10 @@
     <string name="appaccess_share_unblock">Hapus dari daftar blokir</string>
     <string name="appaccess_share_cancel">Batalkan berbagi</string>
     <string name="appaccess_share_expired">Izin berbagi layar sudah kedaluwarsa. Ambil tangkapan layar baru.</string>
+
+    <string name="appaccess_unavailable_title">Akses aplikasi tidak tersedia</string>
+    <string name="appaccess_loading">Memuat aplikasi…</string>
+    <string name="appaccess_empty_search">Tidak ada aplikasi yang cocok</string>
+    <string name="appaccess_clear_search">Hapus pencarian</string>
+    <string name="appaccess_empty_apps">Tidak ada aplikasi yang dapat dijalankan</string>
 </resources>

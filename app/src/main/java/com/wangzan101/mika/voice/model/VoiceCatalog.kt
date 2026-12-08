@@ -285,6 +285,8 @@ data class VoiceCatalogSnapshot(
     val selections: VoiceSelections = VoiceSelections(),
     val verifications: List<VoiceVerificationRecord> = emptyList(),
     val legacyMigrationComplete: Boolean = false,
+    /** 到期停用、已从目录去掉的模型名(见 [RetiredVoiceModels.shutdowns]);语音模型页提示一次,用户点掉后清空。 */
+    val shutDownNotice: List<String> = emptyList(),
     @Transient val error: VoiceCatalogError? = null,
     @Transient val rawSnapshot: String? = null,
 )

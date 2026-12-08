@@ -45,26 +45,6 @@ class TelegramApiTest {
     }
 
     @Test
-    fun `splitTelegramText chunks cleanly within 4096 char limit`() {
-        val longText = buildString {
-            repeat(120) { i -> append("Line $i with some sample words to test chunking.\n") }
-        }
-        val chunks = TelegramApi.splitTelegramText(longText, maxLen = 500)
-        assertTrue(chunks.size > 1)
-        assertTrue(chunks.all { it.length <= 500 })
-        assertTrue(chunks.first().startsWith("Line 0"))
-        assertTrue(chunks.last().contains("Line 119"))
-    }
-
-    @Test
-    fun `splitTelegramText keeps a surrogate pair in one chunk`() {
-        // No newline or space to break at, and the emoji straddles the hard cut at maxLen.
-        val text = "中".repeat(4095) + "😀" + "文"
-        val chunks = TelegramApi.splitTelegramText(text)
-        assertEquals(listOf("中".repeat(4095), "😀文"), chunks)
-    }
-
-    @Test
     fun `getMe parses bot info`() = runBlocking {
         server.enqueue(
             MockResponse().setBody("""{"ok":true,"result":{"id":42,"username":"mika_demo_bot","first_name":"Mika"}}"""),

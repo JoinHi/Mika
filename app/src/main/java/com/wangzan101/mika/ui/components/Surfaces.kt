@@ -48,6 +48,9 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.ui.theme.MikaColors
 import com.wangzan101.mika.ui.theme.MikaIcons
@@ -288,6 +291,35 @@ fun PageIntro(
             )
         }
         Text(text, Modifier.weight(1f), style = MikaType.Hint, color = c.ink2)
+    }
+}
+
+/**
+ * 状态横幅:浅色底 + 图标 + 一段文字,默认是红底的出错提示(保存失败、加载失败)。
+ * [tone] 换成 [TileTone.Warn] / [TileTone.Ok] 就是提醒和完成。文字可以多行,图标对齐第一行。
+ * 出现时读屏会念出来。不自带外边距,放在页面里时由调用方加(通常是 `padding(bottom = 12.dp)`)。
+ */
+@Composable
+fun NoticeBanner(
+    text: String,
+    modifier: Modifier = Modifier,
+    tone: TileTone = TileTone.Bad,
+    icon: ImageVector = if (tone == TileTone.Ok) MikaIcons.Check else MikaIcons.Exclaim,
+) {
+    val (bg, fg) = tone.colors(MikaTheme.colors)
+    val shape = if (LocalPlainList.current) PlainCardShape else MikaShapes.Card
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(bg, shape)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, null, Modifier.padding(top = 1.dp).size(16.dp), tint = fg)
+        Text(text, Modifier.weight(1f), style = MikaType.Caption, color = fg)
     }
 }
 

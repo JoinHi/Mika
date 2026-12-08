@@ -239,4 +239,15 @@ class FileTriggerStoreTest {
         assertEquals(null, restored.miniappId)
         assertEquals(null, restored.miniappFeed)
     }
+
+    @Test fun channelOriginRoundTripsThroughTheSidecarOnly() {
+        val file = Files.createTempDirectory("trigger-channel").resolve("triggers.json").toFile()
+        val plan = TriggerDefinition("ch-1", "telegram-t", "每天早上报天气", 1_000, intervalMs = 86_400_000,
+            channelPeer = com.wangzan101.mika.core.run.ChannelPeer("telegram", "42", "telegram-t"))
+        FileTriggerStore(file).upsert(plan)
+
+        assertEquals(plan, FileTriggerStore(file).get("ch-1"))
+        assertEquals(false, file.readText().contains("telegram\""))
+        assertEquals(null, Json.decodeFromString<TriggerSnapshot>(file.readText()).triggers.single().channelPeer)
+    }
 }

@@ -1,5 +1,6 @@
 package com.wangzan101.mika.task
 
+import com.wangzan101.mika.diag.MikaLog
 import android.util.Log
 import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.chat.ConversationStore
@@ -12,7 +13,6 @@ import com.wangzan101.mika.core.agent.RunOutcome
 import com.wangzan101.mika.core.agent.StopSummary
 import com.wangzan101.mika.core.agent.TaskState
 import com.wangzan101.mika.core.agent.Turn
-import com.wangzan101.mika.core.assembly.knownTools
 import com.wangzan101.mika.core.learn.knowledge.AppKnowledgeDrafter
 import com.wangzan101.mika.core.learn.knowledge.GuideCatalog
 import com.wangzan101.mika.core.learn.knowledge.KnowledgeStore
@@ -81,7 +81,7 @@ internal class RunTeardown(
         val events = recorded?.takeIf { StopSummary.worthSaying(it, null) } ?: synchronized(state.activityLog) { state.activityLog.toList() }
         if (!StopSummary.worthSaying(events, null)) return null
         val lang = com.wangzan101.mika.i18n.AppLanguage.resolved(service).tag
-        val labels = ToolLabels(knownTools())
+        val labels = ToolLabels()
         return StopSummary.plain(k?.agent?.taskText ?: goal, events, null, labels::label, {
             ConfirmationNotifier.appLabel(service, it)
         }, language = lang)
@@ -98,9 +98,9 @@ internal class RunTeardown(
         val events = recorded?.takeIf { e -> e.any { it is RunEvent.Activity } } ?: synchronized(state.activityLog) { state.activityLog.toList() }
         if (!StopSummary.worthSaying(events, draft)) return null
         // 还没完成装配就停下的也用开局快照，绝不在收尾时重读已经改变的设置。
-        val (main, light) = if (k != null) k.model to k.light else snapshot()?.let { it.main to it.light } ?: (null to null)
+        val (main, light) = if (k != null) k.model to k.light else snapshot()?.let { it.oneShotMain to it.oneShotLight } ?: (null to null)
         val lang = com.wangzan101.mika.i18n.AppLanguage.resolved(service).tag
-        val labels = ToolLabels(knownTools())
+        val labels = ToolLabels()
         return StopSummary(light ?: main, main, language = lang).summarize(k?.agent?.taskText ?: goal, events, draft, labels::label) {
             ConfirmationNotifier.appLabel(service, it)
         }
@@ -109,18 +109,19 @@ internal class RunTeardown(
     /**
      * 结果交给用户之后调用(不拖慢、不改交出的回答):回答按用户的要求判结局([OutcomeJudge],轻量模型优先),
      * 记进运行记录和这一轮对话;只有办成的([LearnGate])才记路线、给回放的路线记成功。
-     * 放弃、失败、取消的不判(结局已经清楚),返回 null;判不成是 [RunOutcome.Unknown]。
+     * 放弃、失败、取消的不判(结局已经清楚);没动过手的(纯问答、只查了记忆知识,见 [AgentLoop.handsOn])也不判,
+     * 没有要核对是否办成的动作。这些返回 null;判不成是 [RunOutcome.Unknown]。
      */
     suspend fun settleOutcome(end: TaskState, conversations: ConversationStore): JudgedOutcome? {
         val k = kit() ?: return null
-        if (end !is TaskState.Succeeded) return null
+        if (end !is TaskState.Succeeded || !k.agent.handsOn) return null
         val judged = OutcomeJudge(k.light ?: k.model, k.model).judge(k.agent.taskText ?: goal, end.answer, k.priorTurns)
         val runId = state._runId.value
         if (runId != null) withContext(Dispatchers.IO) {
             k.runStore?.append(runId, judged.event(System.currentTimeMillis()))
             if (BuildConfig.DEBUG) k.runStore?.mirrorToExternal(runId)
             runCatching { conversations.updateTurn(conversationId, runId) { it.copy(result = judged.outcome.wire) } }
-                .onFailure { Log.w(TAG, "could not save run outcome", it) }
+                .onFailure { MikaLog.w(TAG, "could not save run outcome", it) }
         }
         k.agent.noteOutcome(judged.outcome)
         // 只有办成的才记成路线;从落盘的运行事件里取
@@ -163,7 +164,7 @@ internal class RunTeardown(
         withContext(Dispatchers.IO) {
             runCatching {
                 conversations.updateTurn(conversationId, runId) { it.copy(memoryNotes = notes.memoryNotes, usedMemory = notes.usedMemory, skillNotes = notes.skillNotes) }
-            }.onFailure { Log.w(TAG, "could not save memory notes", it) }
+            }.onFailure { MikaLog.w(TAG, "could not save memory notes", it) }
         }
     }
 
@@ -175,7 +176,7 @@ internal class RunTeardown(
         val settings = memoryRuntime.settings()
         if (!settings.switches.value.taskMemoryEnabled) return
         val events = withContext(Dispatchers.IO) { runCatching { kit()?.runStore?.events(runId) }.getOrNull() } ?: return
-        val labels = ToolLabels(knownTools())
+        val labels = ToolLabels()
         val recorded = TaskMemoryRecorder.record(goal, events, System.currentTimeMillis(), UUID.randomUUID().toString(), labels::label) {
             ConfirmationNotifier.appLabel(service, it)
         } ?: return
@@ -183,7 +184,7 @@ internal class RunTeardown(
         withContext(Dispatchers.IO) {
             if (!settings.switches.value.taskMemoryEnabled) return@withContext
             runCatching { memoryRuntime.taskMemory().add(task) }
-                .onFailure { Log.w(TAG, "task memory not saved", it) }
+                .onFailure { MikaLog.w(TAG, "task memory not saved", it) }
         }
     }
 
@@ -195,7 +196,7 @@ internal class RunTeardown(
                 runCatching { service.packageManager.getPackageInfo(p, 0).versionName }.getOrNull()?.let { p to it }
             }.toMap()
             routeStore.putReplacing(route.copy(appVersions = versions))
-        }.onFailure { Log.w(TAG, "route not saved", it) }
+        }.onFailure { MikaLog.w(TAG, "route not saved", it) }
     }
 
     private companion object {

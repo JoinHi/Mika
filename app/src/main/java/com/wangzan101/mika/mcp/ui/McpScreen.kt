@@ -1,5 +1,6 @@
 package com.wangzan101.mika.mcp.ui
 
+import com.wangzan101.mika.i18n.ClockFormat
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -60,9 +61,6 @@ import com.wangzan101.mika.ui.components.focusHighlightTarget
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.ui.theme.MikaType
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -388,7 +386,7 @@ internal fun CommandText(text: String, modifier: Modifier = Modifier) {
 }
 
 private fun clock(ms: Long): String =
-    DateTimeFormatter.ofPattern("HH:mm:ss").format(Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()))
+    ClockFormat.clock(ms, withSeconds = true)
 
 private fun copy(context: Context, text: String) {
     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Mika", text))

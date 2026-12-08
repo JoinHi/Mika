@@ -70,6 +70,21 @@ fun interface ChannelInputSink { suspend fun receive(input: ChannelInput) }
 
 enum class SendOutcome { Delivered, Failed, Uncertain }
 
+/** 渠道的服务端明确回了「不收」(接口报错、鉴权失败):消息肯定没发出去。各渠道的接口异常实现它。 */
+interface ChannelRejection
+
+/**
+ * 发送时抛出的异常算哪种结局,所有渠道共用:服务端明确拒了([ChannelRejection])算失败;
+ * 别的 IO 异常(断网、超时、读响应出错、HTTP 状态不对)不知道对方收没收到,算不确定;其余(本地出错)算失败。
+ * 取消照常抛出。
+ */
+fun sendOutcomeOf(e: Throwable): SendOutcome = when (e) {
+    is kotlinx.coroutines.CancellationException -> throw e
+    is ChannelRejection -> SendOutcome.Failed
+    is java.io.IOException -> SendOutcome.Uncertain
+    else -> SendOutcome.Failed
+}
+
 /** 渠道负责收发，不决定谁是主人、谁能批准。 */
 interface Channel {
     val id: String

@@ -107,31 +107,12 @@ class SlackSocket(
     private fun messageOf(envelope: JsonObject): SlackMessage? {
         val payload = envelope["payload"] as? JsonObject ?: return null
         val event = payload["event"] as? JsonObject ?: return null
-        if (event["type"]?.jsonPrimitive?.contentOrNull != "message") return null
-        val subtype = event["subtype"]?.jsonPrimitive?.contentOrNull
-        if (subtype != null && subtype != "file_share") return null
-        if (event["bot_id"]?.jsonPrimitive?.contentOrNull != null) return null
-        val channelType = event["channel_type"]?.jsonPrimitive?.contentOrNull
-        if (channelType != "im") return null
+        if (event["channel_type"]?.jsonPrimitive?.contentOrNull != "im") return null
         val channelId = event["channel"]?.jsonPrimitive?.contentOrNull ?: return null
-        val userId = event["user"]?.jsonPrimitive?.contentOrNull ?: return null
-        val ts = event["ts"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val eventId = payload["event_id"]?.jsonPrimitive?.contentOrNull.orEmpty().ifBlank {
-            event["client_msg_id"]?.jsonPrimitive?.contentOrNull ?: "$channelId:$ts"
-        }
-        val files = (event["files"] as? JsonArray)?.mapNotNull {
-            runCatching { json.decodeFromJsonElement(SlackFile.serializer(), it) }.getOrNull()
-        }.orEmpty()
-        return SlackMessage(
-            eventId = eventId,
-            channelId = channelId,
-            channelType = channelType,
-            userId = userId,
+        return slackImMessageOf(
+            json, event, channelId,
+            eventId = payload["event_id"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() },
             teamId = payload["team_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            text = event["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-            ts = ts,
-            threadTs = event["thread_ts"]?.jsonPrimitive?.contentOrNull,
-            files = files,
         )
     }
 }

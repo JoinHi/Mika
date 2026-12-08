@@ -305,6 +305,7 @@ class GoogleDecisionModelTest {
             when (status) {
                 401, 403 -> assertTrue(error is ModelError.Auth)
                 402 -> assertTrue(error is ModelError.QuotaExceeded)
+                429 -> assertTrue(error is ModelError.RateLimited)
                 else -> assertEquals(status, (error as DecisionError.Http).status)
             }
             noSecrets(error)
@@ -313,6 +314,46 @@ class GoogleDecisionModelTest {
         val redirectError = failure { decision.choose(state, "Choose", options, null) }
         assertEquals(307, (redirectError as DecisionError.Http).status)
         assertEquals(7, server.requestCount)
+    }
+
+    /** Gemini 对失效 Key 回 HTTP 400 + API_KEY_INVALID:按鉴权失败处理,坏 Key 才会被耗尽、换下一把。 */
+    @Test fun treatsHttp400ApiKeyInvalidAsAuthButLeavesOther400sAsHttp() = runBlocking {
+        val decision = model()
+        enqueue(
+            """{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","reason":"API_KEY_INVALID"}]}}""",
+            400,
+        )
+        val invalidKey = failure { decision.choose(state, "Choose", options, null) }
+        assertTrue("期望 Auth,实际 $invalidKey", invalidKey is ModelError.Auth)
+        noSecrets(invalidKey)
+
+        enqueue("""{"error":{"code":400,"message":"Invalid value at 'input'","status":"INVALID_ARGUMENT"}}""", 400)
+        val badRequest = failure { decision.choose(state, "Choose", options, null) }
+        assertEquals(400, (badRequest as DecisionError.Http).status)
+        assertEquals(2, server.requestCount)
+    }
+
+    /** 借用 Gemini 服务商密钥池时,失效 Key 回 400 API_KEY_INVALID 也要被耗尽并换下一把。 */
+    @Test fun http400ApiKeyInvalidExhaustsThatPoolKeyAndRotates() = runBlocking {
+        var seen = 0
+        val rejected = mutableListOf<Pair<String, Int>>()
+        val client = OkHttpClient().also { clients += it }
+        val decision = GoogleDecisionModel(
+            server.url("/v1beta/decisions").toString(), key, DecisionConfig.GOOGLE_MODEL, client,
+            keySupplier = { if (seen++ == 0) "AIza-bad" else "AIza-good" },
+            onKeyRejected = { bad, _, status -> rejected += bad to status },
+        )
+        enqueue(
+            """{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}""",
+            400,
+        )
+        enqueue(choiceResponse())
+
+        assertEquals(DecisionChoice("open", 0.9), decision.choose(state, "Choose", options, null))
+        assertEquals(listOf("AIza-bad" to 401), rejected)
+        assertEquals(2, server.requestCount)
+        assertEquals("AIza-bad", server.takeRequest(2, TimeUnit.SECONDS)!!.getHeader("x-goog-api-key"))
+        assertEquals("AIza-good", server.takeRequest(2, TimeUnit.SECONDS)!!.getHeader("x-goog-api-key"))
     }
 
     @Test fun recordsGoogleTokenUsageFallbacksAndRunUsageTally() = runBlocking {

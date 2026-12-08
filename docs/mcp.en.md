@@ -125,13 +125,16 @@ For public remote access, deploy the optional self-hosted gateway. Pair and expl
 
 | Tool | Arguments | What it does |
 | --- | --- | --- |
-| `mika_run_task` | `goal` (required), `conversation` and `"request_id"` (optional) | Hands Mika a job and returns a `task_id` right away. The task is recorded in a conversation you can see in the app. To follow up on an earlier job, pass the `conversation` that task returned. |
+| `mika_run_task` | `goal` (required), `conversation`, `"request_id"` and `attachments` (optional) | Hands Mika a job and returns a `task_id` right away. The task is recorded in a conversation you can see in the app. To follow up on an earlier job, pass the `conversation` that task returned. `attachments` are upload IDs from `mika_upload_file`; the files are imported into the conversation workspace before the task starts. |
 | `mika_task_status` | `task_id` | The task's state now: status, latest progress, what it is waiting for, and the answer when done. |
 | `mika_wait_task` | `task_id`, `timeout_s` (optional, default 30, at most 50) | Waits until the status changes (for example Mika starts waiting for an answer, or finishes) or time runs out, then returns the state. Progress notes alone don't count, so it doesn't return on every step. |
 | `mika_answer` | `task_id`, `text` | Answers the question Mika asked in this task. |
 | `mika_steer_task` | `task_id`, `text` | Adds instructions to a running task (up to 4000 characters), keeping its ID and context. Returns accepted and message_id, not proof of execution. |
-| `mika_cancel_task` | `task_id` | Stops the task. |
-| `mika_list_tasks` | `limit` (optional, default 10) | The most recent tasks handed over from computers, newest first. |
+| `mika_cancel_task` | `task_id` | Stops the task. Returns `accepted` (same name as the CLI API): `true` only means the stop request reached the task; observe `cancelled` before reporting it stopped. `false` with `status` means the task had already finished. |
+| `mika_list_tasks` | `limit` (optional, default 10), `before` (optional) | The most recent tasks handed over from computers, newest first, each with the same fields as `mika_task_status`. When older tasks exist, `next_before` is the `before` for the next page (same as the CLI API `GET /tasks`). |
+| `mika_upload_file` | First `name`, `size`; then `upload_id`, `offset`, `data` (Base64, at most 128 KiB per chunk); `upload_id` with `discard: true` to drop it | Uploads a task attachment in chunks. The first call returns `upload_id`, each chunk returns `next_offset`. Up to 9 files and 200 MiB per batch, same as CLI `--attach`. |
+| `mika_download_file` | `task_id`, `file_id`, `offset` (optional, default 0) | Reads one chunk of a file the task exported (see `files` in its status): `offset`, Base64 `data`, total `size` and `next_offset` (null at the end). |
+| `mika_export_task` | `task_id` (task or run ID), `events` (optional, `jsonl`), `offset` (optional) | The redacted run record of that turn, the same one as CLI `task export`. One JSON object by default; with `events: "jsonl"` it is returned in `text`, one event per line. For large records (over 1 MiB fails through the relay) pass `offset` (from 0) to read chunks with the same fields as the CLI API's chunked export: Base64 `data`, `size`, `next_offset` and the whole record's `sha256`. |
 
 Statuses:
 

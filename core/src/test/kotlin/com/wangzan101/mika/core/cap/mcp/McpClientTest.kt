@@ -360,21 +360,67 @@ class McpClientTest {
         fun only(item: String) = mcpToolResult(Json.parseToJsonElement("""{"content":[$item]}""").jsonObject)
         val audio = only("""{"type":"audio","data":"AAAA","mimeType":"audio/wav"}""")
         assertFalse(audio.isError)
-        assertEquals("[audio: audio/wav]", audio.text)
-        assertEquals("[audio]", only("""{"type":"audio","data":"AAAA"}""").text)
+        assertEquals("[audio: audio/wav, attachment 1]", audio.text)
+        assertEquals(3, audio.attachments.single().bytes.size)
+        assertEquals("[audio]", only("""{"type":"audio"}""").text)
         val link = only("""{"type":"resource_link","uri":"file:///r.txt","name":"r.txt"}""")
         assertFalse(link.isError)
         assertEquals("[resource_link: file:///r.txt]", link.text)
     }
 
+    @Test fun binaryContentIsSavedToTheWorkspaceAndImagesReachTheModel() = runBlocking {
+        val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte())
+        val b64 = java.util.Base64.getEncoder().encodeToString(png)
+        val endpoint = FakeEndpoint().apply {
+            result = mcpToolResult(Json.parseToJsonElement("""{"content":[
+                {"type":"text","text":"chart"},
+                {"type":"image","data":"$b64","mimeType":"image/png"},
+                {"type":"audio","data":"AAAA","mimeType":"audio/wav"},
+                {"type":"resource","resource":{"uri":"file:///r.pdf","mimeType":"application/pdf","blob":"AAAA"}}
+            ]}""").jsonObject)
+        }
+        val saved = mutableListOf<Pair<String, ByteArray>>()
+        val store = object : McpResultStore {
+            override fun save(serverId: String, toolName: String, content: String) = "/workspace/mcp-results/long.txt"
+            override fun saveBytes(serverId: String, toolName: String, bytes: ByteArray, mimeType: String): String {
+                saved += mimeType to bytes
+                return "/workspace/mcp-results/${saved.size}"
+            }
+        }
+        val tools = toolDispatcher(FakeScreen(), visionEnabled = true, mcpServers = listOf(McpConnection(endpoint, store)))
+        val result = tools.execute(Part.ToolCall("c", "mcp_demo__search", "{}"), ActionPass())
+        assertEquals(listOf("image/png", "audio/wav", "application/pdf"), saved.map { it.first })
+        val files = result.content["files"]!!.jsonArray.map { it.jsonObject }
+        assertEquals(listOf("image", "audio", "file"), files.map { it["kind"]!!.jsonPrimitive.content })
+        assertEquals("/workspace/mcp-results/1", files[0]["path"]!!.jsonPrimitive.content)
+        assertTrue(result.content["text"].toString().contains("attachment 1: image/png, 4 bytes, saved to /workspace/mcp-results/1"))
+        // 能看图的模型直接看到图片;音频、文件只给路径
+        assertEquals(listOf(png.toList()), result.images.map { it.toList() })
+        // 不能看图时只落盘
+        val blind = toolDispatcher(FakeScreen(), mcpServers = listOf(McpConnection(endpoint, store)))
+            .execute(Part.ToolCall("c", "mcp_demo__search", "{}"), ActionPass())
+        assertTrue(blind.images.isEmpty())
+    }
+
+    @Test fun resourceAndPromptBinaryBecomeAttachments() {
+        val resource = mcpResourceResult(Json.parseToJsonElement(
+            """{"contents":[{"uri":"file:///a.png","mimeType":"image/png","blob":"AAAA"}]}""").jsonObject)
+        assertEquals("[image: image/png, attachment 1]", resource.text)
+        assertEquals("image", resource.attachments.single().kind)
+        val prompt = mcpPromptResult(Json.parseToJsonElement(
+            """{"messages":[{"role":"user","content":{"type":"image","data":"AAAA","mimeType":"image/jpeg"}}]}""").jsonObject)
+        assertEquals("user: [image: image/jpeg, attachment 1]", prompt.text)
+        assertEquals(1, prompt.attachments.size)
+    }
+
     @Test fun placeholderOnlyContentStillCarriesStructuredContent() {
         fun result(items: String) = mcpToolResult(Json.parseToJsonElement(
             """{"content":[$items],"structuredContent":{"k":1}}""").jsonObject).text
-        assertEquals("[audio: audio/wav]\n{\"k\":1}", result("""{"type":"audio","data":"AAAA","mimeType":"audio/wav"}"""))
+        assertEquals("[audio: audio/wav, attachment 1]\n{\"k\":1}", result("""{"type":"audio","data":"AAAA","mimeType":"audio/wav"}"""))
         assertEquals("[resource_link: file:///r.txt]\n{\"k\":1}", result("""{"type":"resource_link","uri":"file:///r.txt","name":"r.txt"}"""))
-        assertEquals("[image: image/png]\n{\"k\":1}", result("""{"type":"image","data":"AAAA","mimeType":"image/png"}"""))
+        assertEquals("[image: image/png, attachment 1]\n{\"k\":1}", result("""{"type":"image","data":"AAAA","mimeType":"image/png"}"""))
         // 有正文时照旧只给正文,占位说明各占一行
-        assertEquals("found\n[audio: audio/wav]", result("""{"type":"text","text":"found"},{"type":"audio","data":"AAAA","mimeType":"audio/wav"}"""))
+        assertEquals("found\n[audio: audio/wav, attachment 1]", result("""{"type":"text","text":"found"},{"type":"audio","data":"AAAA","mimeType":"audio/wav"}"""))
     }
 
     @Test fun unattendedExternalMcpCallIsNotAskedAndNotCalledByTheJudge() = runBlocking {

@@ -136,4 +136,6 @@
     <string name="plans_none_completed">完了した単回タスクはまだありません</string>
     <string name="plans_exit_after_title">スケジュールタスク完了後に Mika を終了</string>
     <string name="plans_exit_after_sub">スケジュールタスクが終わり、ほかに実行中のタスクがなければ、Mika は終了してバックグラウンドサービス（パソコン接続や WeChat を含む）を停止します。次のスケジュールタスクは予定どおり実行されます。Mika を開くとすべて元に戻ります。</string>
+    <string name="plans_screen_off_unsupported">この端末はロック中に自動実行できません（Android 13 未満）。スマホの手順はロック解除まで待ちます</string>
+    <string name="plans_screen_off_unsupported_value">非対応</string>
 </resources>

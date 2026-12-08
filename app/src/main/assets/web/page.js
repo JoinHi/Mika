@@ -4,12 +4,15 @@
  * App 优先在文档开始时注入(先于页面自己的脚本),不支持时在加载完成后注入。整个文件是一个函数表达式,
  * App 以随机的名字和密钥调用它:页面上只留一个不可改、不可删的桥函数,只有拿着密钥才能取到接口。
  * 所有状态(编号表、异步结果)都在闭包里,不往 DOM 写任何属性,结果一律由 App 主动取回。
+ * 唯一改动的全局入口是 URL.createObjectURL / revokeObjectURL:包一层记下 blob: 网址对应的内容(见「blob: 下载」)。
  * 坐标一律是顶层视口的 CSS 像素。
  */
-(function (NAME, SECRET) {
+(function (NAME, SECRET, OPTS) {
   'use strict';
   var W = window;
   var D = document;
+  // 只装下载要用的部分(用户自己的浏览器):不挂读屏用的 DOM 监听,平常浏览不多花力气
+  var DOWNLOADS_ONLY = !!(OPTS && OPTS.downloadsOnly);
   if (Object.prototype.hasOwnProperty.call(W, NAME)) return true;
   // 只在主文档里装:子框架(含跨源的)不留桥函数
   if (W.top !== W) return true;
@@ -86,7 +89,7 @@
     return true;
   }
   // 文档开始时 documentElement 可能还没建好,等它出现再挂
-  if (!observeMutations()) {
+  if (!DOWNLOADS_ONLY && !observeMutations()) {
     new I.MutationObserver(function (r, o) { if (observeMutations()) o.disconnect(); }).observe(D, { childList: true });
   }
 
@@ -130,7 +133,7 @@
     } catch (e) { /* 没有 MutationObserver 时只靠每次读屏时补记 */ }
     markPasswords(doc);
   }
-  watchDoc(D);
+  if (!DOWNLOADS_ONLY) watchDoc(D);
 
   var weak = I.WeakRef
     ? function (o) { return new I.WeakRef(o); }
@@ -1057,6 +1060,58 @@
     I.setTimeout(function () { delete blobs[token]; delete results[token]; delete blobsDropped[token]; }, BLOB_TTL_MS);
   }
 
+  // 很多网页点了下载马上 URL.revokeObjectURL:下载监听把网址交过来时,用网址已经读不出内容了。
+  // 注入时接住 createObjectURL,记下网址对应的 Blob(只是引用,不复制);网页 revoke 之后再留 [KEPT_AFTER_REVOKE_MS],
+  // 读的时候先用记下的。至多记 [MAX_KEPT_BLOBS] 个,多了丢最早的。网页自己的调用照常交给原函数,结果不变。
+  var MAX_KEPT_BLOBS = 32;
+  var KEPT_AFTER_REVOKE_MS = 30000;
+  var keptBlobs = {};
+  var keptOrder = [];
+
+  function keepBlob(url, b) {
+    keptBlobs[url] = b;
+    I.push(keptOrder, url);
+    while (keptOrder.length > MAX_KEPT_BLOBS) delete keptBlobs[keptOrder.shift()];
+  }
+
+  try {
+    var U = W.URL;
+    var BlobType = W.Blob;
+    var createUrl = U && typeof U.createObjectURL === 'function' ? uncurry(U.createObjectURL) : null;
+    var revokeUrl = U && typeof U.revokeObjectURL === 'function' ? uncurry(U.revokeObjectURL) : null;
+    if (createUrl && revokeUrl && typeof BlobType === 'function') {
+      U.createObjectURL = function createObjectURL(o) {
+        var url = createUrl(U, o);
+        try { if (o instanceof BlobType) keepBlob(I.String(url), o); } catch (e) { /* 记不下就照旧用网址读 */ }
+        return url;
+      };
+      U.revokeObjectURL = function revokeObjectURL(url) {
+        try {
+          var k = I.String(url);
+          if (I.hasOwn(keptBlobs, k)) I.setTimeout(function () { delete keptBlobs[k]; }, KEPT_AFTER_REVOKE_MS);
+        } catch (e) { /* 照常 revoke */ }
+        return revokeUrl(U, url);
+      };
+    }
+  } catch (e) { /* 改不了就只能按网址读 */ }
+
+  // 把一个 Blob 读成 base64 放进 [blobs],结果放进 [results]
+  function readBlobInto(token, b, maxBytes) {
+    if (blobsDropped[token]) return;
+    if (b.size > maxBytes) { results[token] = { ok: false, error: 'too_large' }; return; }
+    var reader = new I.FileReader();
+    reader.onload = function () {
+      // App 已经放弃(超时后调了 blobDone):读完也不留
+      if (blobsDropped[token]) return;
+      var s = I.String(reader.result);
+      var b64 = s.indexOf(',') >= 0 ? I.strSlice(s, s.indexOf(',') + 1) : '';
+      blobs[token] = b64;
+      results[token] = { ok: true, mime: b.type || '', length: b64.length, chunk: BLOB_CHUNK };
+    };
+    reader.onerror = function () { results[token] = { ok: false, error: 'unreadable' }; };
+    reader.readAsDataURL(b);
+  }
+
   function startBlob(token, url, maxBytes) {
     // blob: 是页面自己生成的内容;http(s) 是 App 自己连不上时改由页面用浏览器的网络栈去取:
     // 只取和当前页面同源的地址,不跟随跳转(跳到别处就不取),不带别的站的凭据
@@ -1064,29 +1119,22 @@
     var web = I.test(/^https?:/i, u);
     var origin = I.String(W.location.origin);
     var sameOrigin = web && (u === origin || I.strSlice(u, 0, origin.length + 1) === origin + '/');
-    if (!I.fetch || !I.FileReader || !(I.test(/^blob:/i, u) || sameOrigin)) {
+    var kept = I.hasOwn(keptBlobs, u) ? keptBlobs[u] : null;
+    if (!I.FileReader || !(kept || (I.fetch && (I.test(/^blob:/i, u) || sameOrigin)))) {
       results[token] = { ok: false, error: 'unreadable' };
       return true;
     }
     dropBlobLater(token);
+    if (kept) {
+      readBlobInto(token, kept, maxBytes);
+      return true;
+    }
     var request = web ? I.fetch(u, { redirect: 'error', credentials: 'same-origin' }) : I.fetch(u);
     request.then(function (r) {
       if (web && !r.ok) throw r.status;
       return r.blob();
     }).then(function (b) {
-      if (blobsDropped[token]) return;
-      if (b.size > maxBytes) { results[token] = { ok: false, error: 'too_large' }; return; }
-      var reader = new I.FileReader();
-      reader.onload = function () {
-        // App 已经放弃(超时后调了 blobDone):读完也不留
-        if (blobsDropped[token]) return;
-        var s = I.String(reader.result);
-        var b64 = s.indexOf(',') >= 0 ? I.strSlice(s, s.indexOf(',') + 1) : '';
-        blobs[token] = b64;
-        results[token] = { ok: true, mime: b.type || '', length: b64.length, chunk: BLOB_CHUNK };
-      };
-      reader.onerror = function () { results[token] = { ok: false, error: 'unreadable' }; };
-      reader.readAsDataURL(b);
+      readBlobInto(token, b, maxBytes);
     }, function () { results[token] = { ok: false, error: 'unreadable' }; });
     return true;
   }

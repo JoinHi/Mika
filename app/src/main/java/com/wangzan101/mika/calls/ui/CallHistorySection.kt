@@ -40,7 +40,6 @@ import com.wangzan101.mika.ui.theme.MikaType
 import com.wangzan101.mika.R
 import com.wangzan101.mika.calls.CallActionResult
 import com.wangzan101.mika.calls.CallDirection
-import com.wangzan101.mika.calls.CallEndText
 import com.wangzan101.mika.calls.CallTaskBrief
 import com.wangzan101.mika.calls.CallRecord
 import com.wangzan101.mika.calls.CallTranscriptLine
@@ -113,7 +112,7 @@ internal fun CallHistorySection(
             val direction = if (record.direction == CallDirection.INCOMING) incoming else outgoing
             matchesFilter && (text.isEmpty() || record.number.orEmpty().contains(text, ignoreCase = true) ||
                 (digits != null && record.number.orEmpty().filter(Char::isDigit).contains(digits)) ||
-                direction.contains(text, ignoreCase = true) || record.result.contains(text, ignoreCase = true) ||
+                direction.contains(text, ignoreCase = true) || record.resultDisplay().contains(text, ignoreCase = true) ||
                 record.transcript.any { it.text.contains(text, ignoreCase = true) } ||
                 record.summary?.let { summary ->
                     listOfNotNull(summary.purpose, summary.conclusion, summary.followUpDraft).plus(summary.highlights)
@@ -150,7 +149,7 @@ internal fun CallHistorySection(
         color = MaterialTheme.colorScheme.error,
     )
     feedback?.let { result ->
-        FooterNote(result.message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        FooterNote(result.text.display(), Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             color = if (result.ok) MikaTheme.colors.ink3 else MaterialTheme.colorScheme.error)
     }
     if (history.isEmpty()) {
@@ -363,7 +362,7 @@ private fun CallHistoryItem(
             enter = expandVertically() + fadeIn(),
             exit = shrinkVertically() + fadeOut(),
         ) {
-            val resultText = localizedCallResult(record.result)
+            val resultText = record.resultDisplay()
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 HorizontalDivider()
@@ -655,21 +654,6 @@ private fun CallHistoryAccordionCard(
             }
         }
     }
-}
-
-/** 记录里存的是固定的中文说法([CallEndText]);认得的换成界面语言,其余照原文显示。 */
-@Composable
-private fun localizedCallResult(result: String): String = when (result) {
-    CallEndText.FAREWELL_ENDED -> stringResource(R.string.calls_result_farewell_ended)
-    CallEndText.MAX_DURATION_ENDED -> stringResource(R.string.calls_result_max_duration_ended)
-    CallEndText.USER_HANGUP -> stringResource(R.string.calls_result_user_hangup)
-    CallEndText.ANDROID_CONFIRMED, CallEndText.ENDED -> stringResource(R.string.calls_result_android_ended)
-    CallEndText.BUSY -> stringResource(R.string.calls_result_busy)
-    CallEndText.MISSED -> stringResource(R.string.calls_result_missed)
-    CallEndText.FAILED -> stringResource(R.string.calls_result_failed)
-    CallEndText.HANDED_OFF_TO_DIALER -> stringResource(R.string.calls_result_handed_off_to_dialer)
-    CallEndText.ANSWER_CANCELED -> stringResource(R.string.calls_result_answer_canceled)
-    else -> result
 }
 
 /** 记录行尾的时间:当天只写时刻,其他日子只写日期。 */

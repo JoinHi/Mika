@@ -38,6 +38,8 @@ data class PersonalTask(
     val sourceId: String, val at: Long, val status: String = "queued", val detail: String = "",
     val result: String? = null, val delivered: Boolean = false,
     val detailSystemType: String? = null, val resultSystemType: String? = null,
+    /** [detailSystemType] 那句话的参数(如补充的原话);界面按类型取文案、填进去,不从 [detail] 里拆中文。 */
+    val detailArg: String? = null,
 ) {
     val terminal: Boolean get() = status in setOf("completed", "failed", "cancelled", "partial")
     val needsRefresh: Boolean get() = !terminal || !delivered || (status == "cancelled" && resultSystemType == "task_cancelled")
@@ -301,7 +303,7 @@ class PersonalAgent(
                 require(!task.terminal) { "这项任务已经结束，需要继续时请创建新任务。" }
                 val instruction = arg("instruction").also { require(it.isNotBlank()) }
                 val result = actions.revise(task.conversationId, instruction)
-                store.update { s -> s.copy(tasks = s.tasks.map { if (it.id == task.id) it.copy(detail = "补充：" + instruction, detailSystemType = "task_amendment") else it }) }
+                store.update { s -> s.copy(tasks = s.tasks.map { if (it.id == task.id) it.copy(detail = "补充：" + instruction, detailSystemType = "task_amendment", detailArg = instruction) else it }) }
                 jsonResult("result", result)
             }
             "cancel_task" -> {

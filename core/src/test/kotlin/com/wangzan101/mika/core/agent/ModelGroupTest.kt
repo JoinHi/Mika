@@ -471,6 +471,7 @@ class FailoverPolicyTest {
             ModelError.ContentRefused(), ModelError.ContextTooLong(), ModelError.BadResponse(),
             ModelError.Server(400), ModelError.GroupUnavailable(), ModelError.GroupExhausted(),
         ).forEach { assertTrue(it::class.simpleName, !FailoverPolicy.canFailover(it)) }
+        assertTrue(FailoverPolicy.canFailover(ModelError.BadResponse("坏帧", inStream = true)))
     }
 
     @Test

@@ -230,4 +230,39 @@ class SlackStoreAndChannelTest {
             server.shutdown()
         }
     }
+
+    @Test fun reconnectCatchesUpOwnerMessagesAfterTheLastOneSeenAndDedupesByTs() = runTest {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val store = SlackStore(tmp.newFolder(), passthroughCipher).apply { saveAccount(sampleAccount()) }
+            val received = mutableListOf<ChannelInput>()
+            val channel = SlackChannel(
+                SlackApi(OkHttpClient(), baseUrl = server.url("/api").toString().trimEnd('/')),
+                store, images(false), { 1024L }, { "images failed" },
+            )
+            channel.start(ChannelInputSink { received += it })
+            val account = checkNotNull(store.current())
+            channel.stageIncoming(dm("Ev1", "seen live").copy(ts = "1700000000.000100"), account)
+            channel.drainIncoming(account)
+            server.enqueue(MockResponse().setBody("""{"ok":true,"messages":[
+                {"type":"message","user":"U_BOT","bot_id":"B1","text":"reply","ts":"1700000002.000100"},
+                {"type":"message","user":"U_OWNER","text":"second","ts":"1700000001.000200"},
+                {"type":"message","user":"U_OWNER","text":"first","ts":"1700000001.000100"},
+                {"type":"message","subtype":"message_changed","ts":"1700000001.000300"}
+            ]}"""))
+
+            channel.catchUp(account)
+            channel.drainIncoming(account)
+            // 同一条之后又从 Socket 到了(事件编号不同),按 ts 不再收
+            channel.stageIncoming(dm("Ev9", "first").copy(ts = "1700000001.000100"), account)
+            channel.drainIncoming(account)
+
+            val request = server.takeRequest()
+            assertTrue(request.path!!.startsWith("/api/conversations.history?channel=D_DM&oldest=1700000000.000100"))
+            assertEquals(listOf("seen live", "first", "second"), received.map { (it as ChannelInput.Text).text })
+        } finally {
+            server.shutdown()
+        }
+    }
 }

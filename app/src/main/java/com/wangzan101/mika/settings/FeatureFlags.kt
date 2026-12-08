@@ -116,7 +116,7 @@ class FeatureFlags(private val prefs: SharedPreferences) {
 
     /**
      * 一个工作区(对话沙箱目录)最多占多少 GB;只认 [WORKSPACE_LIMIT_GB] 里的几档,
-     * 没设或存了别的值按默认(与 Attachments.WORKSPACE_MAX 一致)算。
+     * 没设或存了别的值按默认([DEFAULT_WORKSPACE_LIMIT_GB])算。沙箱命令、文件工具、聊天附件、渠道图片、电脑传来的文件都按它判断工作区余量。
      */
     fun workspaceMaxGb(): Int =
         prefs.getInt(WORKSPACE_LIMIT, 0).takeIf { it in WORKSPACE_LIMIT_GB } ?: DEFAULT_WORKSPACE_LIMIT_GB
@@ -551,8 +551,8 @@ class FeatureFlags(private val prefs: SharedPreferences) {
         val DEFAULT_ATTACHMENT_FILE_LIMIT_MB = (com.wangzan101.mika.cap.sandbox.Attachments.MAX_BYTES shr 20).toInt()
         /** 单个工作区空间可选的几档(GB)。 */
         val WORKSPACE_LIMIT_GB = listOf(4, 8, 16, 32)
-        /** 工作区上限没设(或存了档位外的值)时按这个算,与 Attachments.WORKSPACE_MAX 一致。 */
-        val DEFAULT_WORKSPACE_LIMIT_GB = (com.wangzan101.mika.cap.sandbox.Attachments.WORKSPACE_MAX shr 30).toInt()
+        /** 工作区上限没设(或存了档位外的值)时按这个算,取自 core 的 [SANDBOX_WORKSPACE_MAX_BYTES]。 */
+        val DEFAULT_WORKSPACE_LIMIT_GB = (com.wangzan101.mika.core.cap.sandbox.SANDBOX_WORKSPACE_MAX_BYTES shr 30).toInt()
         private const val SPEED_FLAGS = "speed_flags"
         /**
          * 提速开关默认值的升级,按先后各做一次(键记下做过没有):v2 打开分级读屏、连续操作、按需看图;

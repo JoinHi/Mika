@@ -1,9 +1,11 @@
 package com.wangzan101.mika.core.model.decision
 
+import com.wangzan101.mika.core.model.HttpSupport
 import com.wangzan101.mika.core.model.ModelError
 import com.wangzan101.mika.core.model.ModelHttp
 import com.wangzan101.mika.core.model.Usage
 import com.wangzan101.mika.core.model.headerOrReject
+import com.wangzan101.mika.core.model.withKeyRotationOnFailure
 import com.wangzan101.mika.core.net.NetProxy
 import com.wangzan101.mika.core.model.usage.RunUsageTally
 import kotlinx.coroutines.CancellationException
@@ -74,6 +76,9 @@ class GoogleDecisionModel(
     private val model: String = DecisionConfig.GOOGLE_MODEL,
     http: OkHttpClient = NetProxy.shared.client(),
     private val onUsage: (Usage?, Int) -> Unit = { _, _ -> },
+    private val keySupplier: (() -> String?)? = null,
+    /** 密钥被上游拒绝(429/401/403)时带上 HTTP 状态码回调;接线处按状态决定冷却(429)还是标耗尽(401/403)。 */
+    private val onKeyRejected: ((key: String, retryAfterMs: Long?, status: Int) -> Unit)? = null,
 ) : DecisionModel {
     private val url = DecisionConfig.endpointUrl(endpoint)
         ?.takeUnless { DecisionConfig.isAiPlatformEndpoint(endpoint) || it.host.endsWith("aiplatform.googleapis.com") }
@@ -123,27 +128,25 @@ class GoogleDecisionModel(
         minCriteria: Int,
     ): Map<String, DecisionAnswer> {
         val context = currentCoroutineContext()
-        var issued = false
+        var issued = 0
         var usage: Usage? = null
         try {
             context.ensureActive()
             validateQuestions(questions, minCriteria)
             val payload = buildPayload(input, questions)
-            val request = Request.Builder().url(url)
-                .headerOrReject("x-goog-api-key", key)
-                .header("Accept", "application/json")
-                .post(payload.toString().toRequestBody(JSON))
-                .build()
-            issued = true
-            val reply = ModelHttp.send(client, request)
-            if (!reply.ok) throw when (reply.status) {
-                401, 403 -> ModelError.Auth()
-                402 -> ModelError.QuotaExceeded()
-                else -> DecisionError.Http(reply.status)
-            }
-            val root = try { Json.parseToJsonElement(reply.body) as? JsonObject }
+            val root = withKeyRotationOnFailure(::resolveKey, onKeyRejected) { key ->
+                val request = Request.Builder().url(url)
+                    .headerOrReject("x-goog-api-key", key.orEmpty())
+                    .header("Accept", "application/json")
+                    .post(payload.toString().toRequestBody(JSON))
+                    .build()
+                issued++
+                val reply = ModelHttp.send(client, request)
+                if (!reply.ok) throw httpFailure(reply)
+                try { Json.parseToJsonElement(reply.body) as? JsonObject }
                 catch (_: Exception) { null }
-                ?: throw DecisionError.InvalidResponse()
+                    ?: throw DecisionError.InvalidResponse()
+            }
             usage = usage(root)
             return parseAnswers(root, questions)
         } catch (error: CancellationException) {
@@ -154,15 +157,32 @@ class GoogleDecisionModel(
             throw error
         } catch (error: ModelError.QuotaExceeded) {
             throw error
+        } catch (error: ModelError.RateLimited) {
+            throw error
         } catch (error: ModelError.Proxy) {
             throw ModelError.Proxy(error.failure)
         } catch (_: Exception) {
             throw DecisionError.Network()
         } finally {
-            val attempts = if (issued) 1 else 0
-            context[RunUsageTally]?.add(usage, httpAttempts = attempts)
-            runCatching { onUsage(usage, attempts) }
+            context[RunUsageTally]?.add(usage, httpAttempts = issued)
+            runCatching { onUsage(usage, issued) }
         }
+    }
+
+    /** 每次请求现取密钥池里的一把;没有接池的用构造时给的这一把。 */
+    private fun resolveKey(): String = keySupplier?.invoke()?.trim()?.takeIf { it.isNotEmpty() } ?: key
+
+    /**
+     * HTTP 失败按 Gemini 的说法分类:失效的 Key(Gemini 对它的答复是 400 + API_KEY_INVALID)和
+     * 401/403 一样是鉴权失败;402 是额度;429 是限流。这三类用通用的 [ModelError],密钥池据此冷却或耗尽这把、换下一把;
+     * 其余的 5xx 等照旧记成 HTTP 失败。
+     */
+    private fun httpFailure(reply: ModelHttp.Reply): Exception = when {
+        reply.status == 401 || reply.status == 403 -> ModelError.Auth()
+        reply.status == 402 -> ModelError.QuotaExceeded()
+        reply.status == 429 -> ModelError.RateLimited(HttpSupport.retryAfterMs(reply.retryAfter, reply.body))
+        ModelHttp.isGeminiInvalidKey(reply.status, reply.body) -> ModelError.Auth()
+        else -> DecisionError.Http(reply.status)
     }
 
     private fun validateQuestions(questions: Map<String, DecisionQuestion>, minCriteria: Int) {

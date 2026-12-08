@@ -239,8 +239,8 @@ class PrefixStabilityTest {
         val r = check(bodies, "compaction", appendOnly = false)
         assertTrue(bodies.any { ContextCompressor.HEADER in it.toString() })
         // 越过触发点的那一次压缩一次(改写一次),之后只追加,再长一个余量越过时才再压:30 步里改写两次
-        // (80K 窗口:提示词和展开的工具约 20K,触发点 47K,压到 30K 以下;新增工具说明会让后续越过触发点提前)
-        assertEquals(listOf(10, 19, 28), r.changed)
+        // (80K 窗口:提示词和展开的工具约 20K,触发点 47K,压到 30K 以下;新增工具说明、折叠摘要里留的每步要点都会让后续越过触发点提前)
+        assertEquals(listOf(10, 18, 27), r.changed)
         assertTrue("${r.share}", r.share > 0.85)
     }
 

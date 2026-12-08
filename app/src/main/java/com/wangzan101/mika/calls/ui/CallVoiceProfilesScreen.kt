@@ -46,7 +46,7 @@ internal fun CallVoiceProfilesScreen(runtime: CallRuntime, onBack: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                feedback = CallActionResult(false, e.message ?: failureText)
+                feedback = CallActionResult(false, e.callText() ?: CallText.raw(failureText))
             } finally {
                 busy = false
             }

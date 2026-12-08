@@ -87,7 +87,7 @@
     <string name="tool_mika_login_site">Entrar em um site</string>
     <string name="tool_mika_confirm_login">Confirmar login</string>
     <string name="tool_mika_favorites">Sites frequentes</string>
-    <string name="tool_wechat_owner">Enviar para o meu WeChat</string>
+    <string name="tool_channel_owner">Enviar para o meu chat</string>
     <string name="tool_phone_data_read">Ler dados do telefone</string>
     <string name="tool_phone_data_write">Alterar dados do telefone</string>
     <string name="tool_sms_send">Enviar SMS</string>

@@ -155,11 +155,54 @@ Open the call record to review, edit, save and copy the draft. It stays encrypte
 
 - When you want Mika fully stopped for a while, tap "Pause Mika" on the Settings home page. Pausing stops every running and queued task, skips plans that come due, and turns away new tasks from chat, computers and message channels. It also turns off Mika's accessibility service and wireless debugging and stops the phone helper. Nothing is uninstalled or deleted and the wireless-debugging pairing stays saved; "Resume Mika" reconnects with it.
 
+## Personal Assistant
+
+- One long-running main conversation for ideas, everyday life and the things you ask Mika to do; it picks up where you left off after a restart. Turn on "Open Personal Assistant on launch" under Settings › Preferences: Mika then opens straight into it, and Settings › Capabilities gets a "Personal Assistant" row. Off by default.
+- It uses your main model and starts a background task only when you clearly ask it to do something. You can keep chatting while tasks run, and results come back to this conversation. When you add to or correct a request, or call it off, it passes that on to the matching task.
+- Tap the avatar to see tasks, memory and skills. While a phone task runs you can enlarge its screen; finished tasks can be replayed.
+- It only saves to memory when you explicitly ask it to remember. It never messages you first; reading notifications and flagging them is the separate Proactive feature.
+
+## Use it from WeChat, Telegram, Discord or Slack
+
+- Under Settings › Capabilities › Messaging channels you can connect WeChat, Telegram, Discord or Slack, message Mika from any device and run tasks remotely; it does the work on the phone and sends text and image results back.
+- Each channel connects directly with your own account or bot, with no shared relay server. Only private chats from your paired account are accepted; groups and other people are ignored.
+- WeChat links by QR code; Telegram, Discord and Slack use a bot you create yourself, paired in a private chat after you enter its token. See [Messaging channels](channels.en.md) for each channel's setup.
+
+## Proactive: flag the notifications worth a look
+
+- Turn it on under Settings › Capabilities › Proactive. Mika reads notifications from the apps you pick, sends them to the model you confirmed (the light model if you have one), and shows the few worth a look on the floating capsule. Tap them and they become one message from Mika in a conversation; just reply with the one you want handled. Off by default; it needs notification access (Mika's phone helper can grant it for you).
+- Each app can be not read, Low (sorted and flagged only), Medium (also gathered from), or High (what is gathered may go into tasks). "How far Mika goes" has three levels, Cautious, Balanced and Bold, which set how many days before a topic counts, how many chats a day can be flagged, and which digests go into tasks you start later. The default is the most cautious.
+- With "Daily digest" on, Mika keeps the day's notifications to build daily, weekly and monthly digests. Sensitive inferences (health, finances, religion, politics, sexuality, whether a contact is your partner) are not kept by default. Review and delete topics, contacts and digests under "What Mika has gathered".
+- There is a daily token limit. At no level does Mika speak up unasked or reply for you. Turning it off stops reading and sending and deletes unhandled notifications and stored notification text; notification access itself stays until you revoke it in system settings.
+
+## Model groups
+
+- Put several models, from different providers if you like, into a group and pick the group like a single model for the main, vision or light role. Create one under Settings › Model › Model groups: give it a name, pick a strategy, add members and order them.
+- The default strategy, "Switch in order", uses the next member only when the previous one fails (rate limits, errors, failed sign-in and so on); the same request is never sent to several providers in parallel. You can also pick "Rotate by conversation" or "Fastest recently". "Keep one model per conversation" is on by default, switching only on failure to avoid changing the prompt prefix.
+- A main-model group can only hold models that can call tools; a vision group needs at least one model that can see images. If a member fails, that request (screenshots included) may go to another provider in the group. See [Models and sign-in](models.en.md#model-groups).
+
+## Export a conversation
+
+- In a chat, tap "⋯" at the top right, or long-press a conversation in the side panel, and choose "Export conversation". Tick the messages you want and choose Markdown, JSON, HTML or PDF (PDF opens Android's print screen; choose "Save as PDF" there).
+- Choose whether to include tool steps, attachments, screenshots, times and model names. Secrets are always hidden, and you can also turn on "Also hide phone numbers, emails and paths". With attachments or screenshots the export is a zip. You can preview before exporting and save the file wherever you choose.
+
 ## Faster and steadier on familiar apps and websites
 
 Even without any instructions, Mika can get things done by looking at the screen. For some apps and websites there is extra usage knowledge (where things are, common ways to do things, what to watch out for), which Mika looks up automatically when it needs it, so it takes fewer wrong turns. For example, in a chat app it already knows how to find a contact and scroll through chat history; on a job site it knows how to filter jobs and greet recruiters. There are also general how-to skills for a few kinds of tasks.
 
 The apps and websites that already have usage knowledge are listed in the collapsed section under "What it can do" in the [README](../README.md) (anything not listed still works). The knowledge keeps growing and anyone can add to it: it is plain text under [`core/src/main/resources/knowledge/`](../core/src/main/resources/knowledge/) and [`core/src/main/resources/skills/`](../core/src/main/resources/skills/). [Contributions welcome](../.github/CONTRIBUTING.md).
+
+## Skills
+
+- A skill is Mika's write-up of how to do a kind of job. Under Settings › Data › Memory & skills › Skills you can view, enable or pause, edit the full text, share (as text or zip), restore the previous version and delete; skills that came from a source can check for updates.
+- With "Learn from past tasks (skills and app notes)" on, Mika turns jobs it finished into new skill drafts under "To review"; once you accept one it goes on trial. A way of working you ask Mika to write down is saved as a skill too.
+- Get skills › Import a skill: paste a GitHub link (owner/repo works too), a link to a SKILL.md or zip file, or the full text of a skill, or pick a local file or folder; it goes straight to trial. Skill market lets you pick skills from the "Skill source" you set.
+
+## Plugins and environment variables
+
+- Under Settings › Advanced › Extensions & connections › Plugins, tap "Install plugin" and pick a plugin zip to add skills Mika can read. Each plugin can be enabled or disabled on its own, and you can see its skills and permissions; uninstalling a plugin leaves conversations and memory alone.
+- A plugin that only brings skills is just text and cannot read your data. Some plugins also bring script tools or rewrite the system prompt: those scripts run on the phone as Mika (not inside the Linux sandbox), so they can read your conversations, memory and model keys, and change Mika's data and settings. For those, a dialog after installing says what the plugin can do and points this out, so only install ones you trust.
+- Settings › Advanced › Environment variables stores name = value pairs, such as an API key a plugin needs; plugin scripts and prompt hooks receive them when they run. Values are hidden on screen by default.
 
 ## Batch jobs
 
@@ -185,7 +228,7 @@ The apps and websites that already have usage knowledge are listed in the collap
 Computer AI tools can use **CLI + Skill or MCP** to hand Mika tasks, check progress and get results. Normally choose one; you don't need both, though you can use both to connect different clients. Both require the phone APK and use the same phone task service. For how to choose and connect, see [Use Mika from a computer](computer.en.md).
 
 - **CLI + Skill** suits computer agents that support Skills and can run commands. The Skill includes its own CLI script, so you do not need a separate global CLI installation or MCP configuration. For terminal or script use alone, install just the CLI. See the [computer CLI / Skill guide](computer-install.en.md) for installation, updates and removal.
-- **MCP** offers a quick USB connection (ADB forwarding with token authentication) and direct Wi-Fi / private-network access, which must be enabled separately on the phone; see the [computer access guide](mcp.en.md). Confirmations such as payments still have to be handled on the phone.
+- **MCP** offers a quick USB connection (ADB forwarding with token authentication) direct Wi-Fi / private-network access, which must be enabled separately on the phone, and access from outside through a self-hosted remote gateway; see the [computer access guide](mcp.en.md). Confirmations such as payments still have to be handled on the phone.
 
 ### Let an AI agent on your computer install Mika
 

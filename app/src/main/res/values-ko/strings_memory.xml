@@ -37,7 +37,7 @@
     <string name="pin">고정</string>
     <string name="memory_clear_q">모두 지울까요?</string>
     <string name="memory_clear_sure">정말 지울까요?</string>
-    <string name="memory_clear_body">모든 메모리, 배운 스킬, 초안이 삭제돼요.</string>
+    <string name="memory_clear_body">모든 메모리, ‘나에 대해’ 내용, 지난 작업, 배운 스킬, 앱 지식, 초안이 삭제돼요.</string>
     <string name="memory_clear_final">되돌릴 수 없어요.</string>
     <string name="memory_pinned_prefix">"고정됨 · "</string>
     <string name="memory_was">이전: %1$s</string>
@@ -45,6 +45,7 @@
     <string name="memory_keywords">키워드 (공백으로 구분)</string>
     <string name="memory_sensitive">이런 종류의 정보는 기억하지 않아요</string>
     <string name="memory_too_long">메모리는 1자에서 200자 사이여야 해요</string>
+    <string name="memory_length">%1$d / %2$d자</string>
     <string name="memory_full">메모리가 가득 찼어요. 먼저 몇 개를 삭제하세요</string>
     <string name="memory_unavailable">지금은 메모리를 읽을 수 없어요. 나중에 다시 시도하세요</string>
     <string name="memory_not_changed">변경하지 못했어요</string>

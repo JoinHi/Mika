@@ -9,6 +9,7 @@ import android.webkit.MimeTypeMap
 import com.wangzan101.mika.core.workspace.GatedFile
 import com.wangzan101.mika.core.workspace.SandboxPaths
 import com.wangzan101.mika.core.workspace.WorkspaceFileGate
+import com.wangzan101.mika.core.cap.sandbox.SANDBOX_WORKSPACE_MAX_BYTES
 import com.wangzan101.mika.core.cap.sandbox.ShareRules
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,7 @@ enum class AttachmentFailureReason { TOO_LARGE, LOW_DEVICE_SPACE, WORKSPACE_LIMI
 /** 单文件与工作区两道存储上限;设置里调档后由调用方注入,默认与历史写死值一致。 */
 data class AttachmentLimits(
     val maxFileBytes: Long = Attachments.MAX_BYTES,
-    val workspaceMaxBytes: Long = Attachments.WORKSPACE_MAX,
+    val workspaceMaxBytes: Long = SANDBOX_WORKSPACE_MAX_BYTES,
 ) {
     companion object { val DEFAULT = AttachmentLimits() }
 }
@@ -42,7 +43,6 @@ data class AttachmentLimits(
 object Attachments {
     const val MAX_BYTES = 200L shl 20
     const val MIN_FREE = 500L shl 20
-    const val WORKSPACE_MAX = 4L shl 30
     private const val CHECK_EVERY = 16L shl 20
     private const val MAX_NAME = 120
     private const val TAG = "MikaAttachments"

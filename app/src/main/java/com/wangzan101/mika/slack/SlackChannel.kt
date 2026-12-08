@@ -12,6 +12,7 @@ import com.wangzan101.mika.core.run.ChannelInputSink
 import com.wangzan101.mika.core.run.ChannelPeer
 import com.wangzan101.mika.core.run.Delivery
 import com.wangzan101.mika.core.run.SendOutcome
+import com.wangzan101.mika.core.run.sendOutcomeOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -65,7 +66,12 @@ class SlackChannel(
                             Log.w(TAG, "Skipping unverified outbound Slack image: ${delivery.uri}")
                             return@withContext SendOutcome.Failed
                         }
-                        val bytes = images.read(peer, delivery)
+                        // 本地读图出错:肯定没发出去
+                        val bytes = try { images.read(peer, delivery) } catch (e: CancellationException) { throw e }
+                        catch (e: Exception) {
+                            Log.w(TAG, "Failed to read outbound Slack image", e)
+                            return@withContext SendOutcome.Failed
+                        }
                         val fileName = delivery.name.ifBlank { delivery.uri.substringAfterLast('/') }.ifBlank { "image.jpg" }
                         api.uploadImage(account.botToken, peer.threadId, bytes, fileName)
                     }
@@ -77,11 +83,8 @@ class SlackChannel(
                 }
                 placeholders.retire(delivery) { api.deleteMessage(account.botToken, peer.threadId, it) }
                 SendOutcome.Delivered
-            } catch (e: CancellationException) {
-                throw e
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to send Slack delivery", e)
-                SendOutcome.Failed
+                sendOutcomeOf(e).also { Log.w(TAG, "Slack delivery send $it", e) }
             }
         }
     }
@@ -98,9 +101,18 @@ class SlackChannel(
         val peer = ChannelPeer(ID, message.userId, message.channelId)
         if (store.current() != account || !store.accepts(peer)) return
         val text = message.text.trim()
-        if (isPairingCommand(text) || (text.isBlank() && message.files.none { it.isImage() })) return
+        if (isPairingCommand(text)) return
         checkNotNull(sink) { "Slack inbox is not registered" }
         store.stage(SlackIncoming(message, inbox.inputAskId(peer.threadId)), peer, account)
+    }
+
+    /**
+     * 重连后补收离线期间漏掉的主人消息:取上次收过的那条之后的私信历史,走和实时消息同一个入口
+     * ([stageIncoming]),按 ts 去重。只有消息列外的消息(Slack 的历史接口不含列里的回复)。
+     */
+    internal suspend fun catchUp(account: SlackAccount) {
+        val after = store.catchUpCursor() ?: return
+        for (message in api.historyAfter(account.botToken, account.dmChannelId, after)) stageIncoming(message, account)
     }
 
     /** 连上后先重投未确认的消息，再处理还没下载附件的事件；网络切换时两个收件协程串行。 */
@@ -128,7 +140,10 @@ class SlackChannel(
         }
         val text = message.text.trim()
         val askId = incoming.askId
-        val pending = if (message.files.none { it.isImage() }) {
+        val hasImages = message.files.any { it.isImage() }
+        val pending = if (inbox.isUnsupported(text, hasImages, otherAttachments = message.files.any { !it.isImage() })) {
+            PendingChannelMessage(message.eventId, peer, inbox.unsupportedText(), noticeOnly = true)
+        } else if (!hasImages) {
             PendingChannelMessage(
                 message.eventId, peer, text,
                 // 在消息列里回复,相当于引用了那一列的消息
@@ -152,7 +167,7 @@ class SlackChannel(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                PendingChannelMessage(message.eventId, peer, imageFailureText(), imageFailure = true)
+                PendingChannelMessage(message.eventId, peer, imageFailureText(), noticeOnly = true)
             }
         }
         if (current(account, input) && store.prepare(incoming, pending, account)) {

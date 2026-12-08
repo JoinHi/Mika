@@ -25,4 +25,5 @@
     <string name="device_local_foot">Off by default. Works on its own: it does not change “Allow remote wake and unlock” under Connect a computer, and that switch does not change this one. Uses the same encrypted screen-lock credential below; one failed attempt pauses further attempts.</string>
     <string name="device_local_unlock_failed">The task couldn’t wake or unlock the phone. Unlock it yourself, or check “Run tasks while locked” and the saved screen-lock credential under Settings › Task running.</string>
     <string name="device_access_credential_required">Not configured · this phone has a screen lock, so automatic unlock needs its PIN or password</string>
+    <string name="device_access_unlock_unsupported">Not available on this phone · below Android 13, Mika can\'t enter a screen lock PIN or password, so it can\'t run while the phone is locked. Unlock it yourself first</string>
 </resources>

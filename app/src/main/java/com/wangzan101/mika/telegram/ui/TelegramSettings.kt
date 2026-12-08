@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.R
 import com.wangzan101.mika.core.cap.telegram.TelegramApi
 import com.wangzan101.mika.core.cap.telegram.TelegramBotInfo
-import com.wangzan101.mika.telegram.TelegramConnectionState
+import com.wangzan101.mika.channel.ChannelConnectionState
 import com.wangzan101.mika.telegram.TelegramRuntime
 import com.wangzan101.mika.ui.QrCodeImage
 import com.wangzan101.mika.ui.components.ButtonKind
@@ -69,13 +69,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-internal fun TelegramEntryStatus(state: TelegramConnectionState, bound: Boolean) {
+internal fun TelegramEntryStatus(state: ChannelConnectionState, bound: Boolean) {
     val (text, tone) = when (state) {
-        TelegramConnectionState.Connected -> R.string.telegram_status_connected to PillTone.Ok
-        TelegramConnectionState.Connecting -> R.string.telegram_status_connecting to PillTone.Accent
-        TelegramConnectionState.Off -> R.string.telegram_status_paused to PillTone.Neutral
-        is TelegramConnectionState.Failed -> R.string.telegram_status_failed to PillTone.Warn
-        TelegramConnectionState.NeedsBinding -> if (bound) {
+        ChannelConnectionState.Connected -> R.string.telegram_status_connected to PillTone.Ok
+        ChannelConnectionState.Connecting -> R.string.telegram_status_connecting to PillTone.Accent
+        ChannelConnectionState.Off -> R.string.telegram_status_paused to PillTone.Neutral
+        is ChannelConnectionState.Failed -> R.string.telegram_status_failed to PillTone.Warn
+        ChannelConnectionState.NeedsBinding -> if (bound) {
             R.string.telegram_status_rebind to PillTone.Warn
         } else {
             R.string.telegram_status_disconnected to PillTone.Neutral
@@ -211,31 +211,31 @@ fun TelegramSettingsScreen(runtime: TelegramRuntime, onBack: () -> Unit) {
         PageIntro(stringResource(R.string.telegram_intro))
 
         val (statusTitle, statusSub, statusIcon, statusTone) = when (val s = state) {
-            TelegramConnectionState.Connected -> Quad(
+            ChannelConnectionState.Connected -> Quad(
                 stringResource(R.string.telegram_state_connected),
                 account?.let { "@${it.botUsername}" }.orEmpty(),
                 MikaIcons.Check,
                 TileTone.Ok,
             )
-            TelegramConnectionState.Connecting -> Quad(
+            ChannelConnectionState.Connecting -> Quad(
                 stringResource(R.string.telegram_state_connecting),
                 stringResource(R.string.telegram_state_connecting_sub),
                 MikaIcons.Refresh,
                 TileTone.Accent,
             )
-            TelegramConnectionState.Off -> Quad(
+            ChannelConnectionState.Off -> Quad(
                 stringResource(R.string.telegram_state_paused),
                 stringResource(R.string.telegram_state_paused_sub),
                 MikaIcons.Chats,
                 TileTone.Neutral,
             )
-            is TelegramConnectionState.Failed -> Quad(
+            is ChannelConnectionState.Failed -> Quad(
                 stringResource(R.string.telegram_state_failed),
                 s.message,
                 MikaIcons.Exclaim,
                 TileTone.Warn,
             )
-            TelegramConnectionState.NeedsBinding -> Quad(
+            ChannelConnectionState.NeedsBinding -> Quad(
                 stringResource(R.string.telegram_state_unbound),
                 stringResource(R.string.telegram_state_unbound_sub),
                 MikaIcons.Chats,
@@ -371,7 +371,7 @@ fun TelegramSettingsScreen(runtime: TelegramRuntime, onBack: () -> Unit) {
                     stringResource(R.string.device_access_title),
                 ),
             ) {
-                val receiving = state !is TelegramConnectionState.Off && state !is TelegramConnectionState.NeedsBinding
+                val receiving = state !is ChannelConnectionState.Off && state !is ChannelConnectionState.NeedsBinding
                 ListRow(
                     MikaIcons.Message,
                     stringResource(R.string.telegram_receive),

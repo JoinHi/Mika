@@ -7,7 +7,7 @@ import com.wangzan101.mika.MikaApp
 import com.wangzan101.mika.R
 import com.wangzan101.mika.channel.ChannelConnectionState
 import com.wangzan101.mika.channel.ChannelNetworkWatch
-import com.wangzan101.mika.channel.ChannelRuntime
+import com.wangzan101.mika.channel.ChannelLinkRuntime
 import com.wangzan101.mika.channel.channelTaskGateway
 import com.wangzan101.mika.channel.startChannelService
 import com.wangzan101.mika.core.cap.discord.DiscordApi
@@ -51,11 +51,10 @@ data class DiscordPairingSession(
  * 任务进 TaskService;路由、收件规则、保活服务、网络切换都用 `channel/` 里和微信、Telegram 共用的那一套。
  */
 class DiscordRuntime(
-    private val context: Context,
+    context: Context,
     val store: DiscordStore = DiscordStore(context),
     client: OkHttpClient? = null,
-) : ChannelRuntime {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+) : ChannelLinkRuntime(context) {
     private val http = client ?: NetProxy.shared.client(
         OkHttpClient.Builder()
             .connectTimeout(20, TimeUnit.SECONDS)
@@ -66,9 +65,6 @@ class DiscordRuntime(
     private val socketHttp = http.newBuilder().readTimeout(0, TimeUnit.SECONDS).pingInterval(30, TimeUnit.SECONDS).build()
     private val api = DiscordApi(http)
     private val gateway = DiscordGateway(socketHttp)
-    private val owners = MemoryOwnerIdentity()
-    private val app get() = context.applicationContext as MikaApp
-    private val taskGateway = channelTaskGateway(context, owners) { channel }
 
     override val channel = DiscordChannel(
         api = api,
@@ -76,85 +72,47 @@ class DiscordRuntime(
         images = androidDiscordImages(context, api) { FeatureFlags.get(context).attachmentMaxBytes() },
         imageDownloadLimit = { FeatureFlags.get(context).attachmentMaxBytes() },
         imageFailureText = { tr(R.string.discord_image_download_failed) },
-        activeAsk = { threadId -> app.taskState.run(threadId)?.activeAsk },
-        reportImageFailure = ::reportImageFailure,
+        activeAsk = ::activeAsk,
+        reportImageFailure = ::reportNotice,
     )
 
-    private suspend fun reportImageFailure(peer: ChannelPeer, notice: Delivery.Notice) {
-        app.outbox.deliver(channel, peer, notice)
-    }
-
-    private var registration: AutoCloseable? = null
-    private var monitor: Job? = null
-    private val network = ChannelNetworkWatch(context) { restartMonitor() }
-    private val _state = MutableStateFlow<ChannelConnectionState>(
-        if (store.current() == null) ChannelConnectionState.NeedsBinding else ChannelConnectionState.Off,
-    )
-    val state: StateFlow<ChannelConnectionState> = _state.asStateFlow()
     val account: StateFlow<DiscordAccount?> = store.account
     val unlockAllowed: StateFlow<Boolean> = store.unlockAllowed
 
     override val service = DiscordService::class.java
     override val remoteUnlock = true
+    override val titleRes = R.string.discord_title
     override fun canUnlock(peer: ChannelPeer) = store.canUnlock(peer)
 
-    @Synchronized override fun sync(): Boolean {
-        if (FeatureFlags.get(context).quitRequested()) return false
-        val account = store.current()
-        if (account == null || !account.enabled) {
-            _state.value = ChannelConnectionState.NeedsBinding.takeIf { account == null } ?: ChannelConnectionState.Off
-            return false
-        }
-        if (registration == null) {
-            owners.bind(ChannelPeer(DiscordChannel.ID, account.ownerUserId, account.dmChannelId))
-            registration = taskGateway.start(channel)
-        }
-        network.start()
-        if (monitor?.isActive != true) {
-            _state.value = ChannelConnectionState.Connecting
-            monitor = scope.launch { monitorLoop() }
-        }
-        return true
-    }
-
-    @Synchronized override fun stop() {
-        network.stop()
-        monitor?.cancel()
-        monitor = null
-        registration?.close()
-        registration = null
-        // token 失效时已改成「需要重新绑定」;服务随后销毁再调到这里,别把它盖回「已关闭」
-        _state.value = if (store.current() == null || _state.value == ChannelConnectionState.NeedsBinding)
-            ChannelConnectionState.NeedsBinding else ChannelConnectionState.Off
-    }
-
-    @Synchronized override fun ensureRunning() {
-        val account = store.current()
-        if (FeatureFlags.get(context).quitRequested() || account == null || !account.enabled) return
-        if (monitor?.isActive == true && registration != null) return
-        context.startChannelService(service) {
-            _state.value = ChannelConnectionState.Failed(it.message ?: it::class.simpleName.orEmpty())
-        }
-    }
-
-    override fun setEnabled(enabled: Boolean) {
-        store.setEnabled(enabled)
-        if (!enabled) {
-            stop()
-            context.stopService(Intent(context, service))
-        } else {
-            ensureRunning()
-        }
-    }
+    override val tag = TAG
+    override val sessionRestartMs = SESSION_RESTART_MS
+    override fun isBound() = store.current() != null
+    override fun isEnabled() = store.current()?.enabled == true
+    override fun saveEnabled(enabled: Boolean) = store.setEnabled(enabled)
+    override fun ownerPeer() = store.current()?.let { ChannelPeer(DiscordChannel.ID, it.ownerUserId, it.dmChannelId) }
+    override fun clearBinding() = store.clear()
+    override fun isRevoked(e: Exception) = e is DiscordAuthException
 
     fun setUnlockAllowed(allowed: Boolean) = store.setUnlockAllowed(allowed)
 
-    fun unbind() {
-        stop()
-        store.current()?.let { owners.unbind(ChannelPeer(DiscordChannel.ID, it.ownerUserId, it.dmChannelId)) }
-        store.clear()
-        context.stopService(Intent(context, service))
-        _state.value = ChannelConnectionState.NeedsBinding
+    /** 网关续接信息,每次重新开始监听时清空。 */
+    @Volatile private var resume = DiscordGateway.ResumeState()
+    override fun onMonitorStart() { resume = DiscordGateway.ResumeState() }
+
+    override suspend fun runSession(connected: () -> Unit) {
+        val account = store.current()?.takeIf { it.enabled } ?: return
+        resume = gateway.runSession(api.getGatewayUrl(account.botToken), account.botToken, resume) { event ->
+            when (event) {
+                is DiscordGateway.Event.Connected -> {
+                    connected()
+                    channel.replayPending()
+                    // 补收离线期间的消息;补不到不挡实时收件
+                    try { channel.catchUp() } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { Log.w(tag, "Discord catch-up failed", e) }
+                }
+                is DiscordGateway.Event.Message -> channel.handleIncoming(event.message)
+            }
+        }
     }
 
     suspend fun verifyBotToken(rawToken: String): DiscordBotIdentity = withContext(Dispatchers.IO) {
@@ -223,50 +181,6 @@ class DiscordRuntime(
     suspend fun sendTestMessage(text: String) = withContext(Dispatchers.IO) {
         val account = checkNotNull(store.current()) { "Discord account not bound" }
         api.sendMessage(account.botToken, account.dmChannelId, text)
-    }
-
-    @Synchronized private fun restartMonitor() {
-        if (store.current()?.enabled != true || monitor?.isActive != true) return
-        monitor?.cancel()
-        _state.value = ChannelConnectionState.Connecting
-        monitor = scope.launch { monitorLoop() }
-    }
-
-    private suspend fun monitorLoop() {
-        var backoffMs = 1_000L
-        var resume = DiscordGateway.ResumeState()
-        while (currentCoroutineContext().isActive) {
-            val account = store.current()?.takeIf { it.enabled } ?: return
-            try {
-                resume = gateway.runSession(api.getGatewayUrl(account.botToken), account.botToken, resume) { event ->
-                    when (event) {
-                        is DiscordGateway.Event.Connected -> {
-                            _state.value = ChannelConnectionState.Connected
-                            backoffMs = 1_000L
-                            channel.replayPending()
-                        }
-                        is DiscordGateway.Event.Message -> channel.handleIncoming(event.message)
-                    }
-                }
-                // 服务端要求重连、会话结束:带着续接信息马上重连
-                _state.value = ChannelConnectionState.Connecting
-                delay(SESSION_RESTART_MS)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: DiscordAuthException) {
-                // token 被重置或机器人被删:重试不会好。关掉接收、改成「需要重新绑定」、停掉保活服务
-                Log.w(TAG, "Discord bot token rejected: ${e.message}")
-                store.setEnabled(false)
-                _state.value = ChannelConnectionState.NeedsBinding
-                context.stopService(Intent(context, service))
-                return
-            } catch (e: Exception) {
-                Log.w(TAG, "Discord gateway failed", e)
-                _state.value = ChannelConnectionState.Failed(e.message ?: e::class.simpleName.orEmpty())
-                delay(backoffMs)
-                backoffMs = min(backoffMs * 2, 60_000L)
-            }
-        }
     }
 
     companion object {

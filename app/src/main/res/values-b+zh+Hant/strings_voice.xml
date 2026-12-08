@@ -64,4 +64,5 @@
     <string name="capsule_voice_not_ready">還不能語音輸入 · 點這裡</string>
     <string name="capsule_voice_service_need_mic">語音辨識還不能錄音 · 點這裡</string>
     <string name="capsule_voice_open">打開 Mika</string>
+    <string name="voice_tts_shut_down">%1$s 已被服務商停用，朗讀已改用系統語音；想換別的模型可以在下面重新選。</string>
 </resources>

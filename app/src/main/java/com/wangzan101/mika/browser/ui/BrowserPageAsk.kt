@@ -64,7 +64,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.wangzan101.mika.MikaApp
-import com.wangzan101.mika.core.assembly.knownTools
 import com.wangzan101.mika.browser.PageAskMode
 import com.wangzan101.mika.browser.PageAskModel
 import com.wangzan101.mika.browser.PageConversations
@@ -157,7 +156,7 @@ class PageChat(private val context: Context, private val browser: UserBrowser, p
     private val app = context.applicationContext as MikaApp
     private val store = ConversationStore.shared(context)
     private val model = CapsuleModel()
-    private val toolLabels by lazy { ToolLabels(knownTools()) }
+    private val toolLabels by lazy { ToolLabels() }
     private val appLabels = HashMap<String, String>()
 
     var conversationId by mutableStateOf<String?>(null)

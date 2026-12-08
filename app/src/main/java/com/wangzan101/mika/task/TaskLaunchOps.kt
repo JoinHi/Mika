@@ -1,5 +1,6 @@
 package com.wangzan101.mika.task
 
+import com.wangzan101.mika.diag.MikaLog
 import com.wangzan101.mika.i18n.AppLanguage
 import com.wangzan101.mika.i18n.tr
 import android.app.NotificationManager
@@ -225,7 +226,7 @@ internal fun TaskService.nameConversation(store: ConversationStore, id: String, 
             val session = ModelSession.of(id)
             ConversationTitler.ensure(store, id, first, {
                 val models = env.modelSnapshot(this@nameConversation, session, store.settings(id).main)
-                listOfNotNull(models.light, models.main)
+                listOfNotNull(models.oneShotLight, models.oneShotMain)
             }, language = AppLanguage.resolved(this@nameConversation).tag)
         }.onFailure { if (it is CancellationException) throw it }
     }
@@ -317,7 +318,7 @@ internal fun TaskService.launch(run: TaskRun, store: ConversationStore) {
                 val failure = TaskState.Failed(tr(R.string.task_check_unfinished, outcome.reason), FailKind.Environment)
                 recordTurn(store, run, failure, run.runId.value, audios = run.audios.value, videos = run.videos.value)
                 runCatching { notifyResult(run, prepareResult(run, failure, RunDeliveryIds.condition(run.key))) }
-                    .onFailure { Log.w(TAG, "condition failure notification failed", it) }
+                    .onFailure { MikaLog.w(TAG, "condition failure notification failed", it) }
             }
             center.markDelivered(run)
             if (outcome is ConditionOutcome.Error) withContext(NonCancellable) {
@@ -345,24 +346,24 @@ internal fun TaskService.launch(run: TaskRun, store: ConversationStore) {
                 if (delivered && end !is TaskState.Succeeded) run.triggerWindowKey?.let { key ->
                     runCatching {
                         TriggerRuntime.actionFailed(app, key, describe(end).second)
-                    }.onFailure { Log.w(TAG, "could not record trigger result", it) }
+                    }.onFailure { MikaLog.w(TAG, "could not record trigger result", it) }
                 }
             }) {
                 // 交出之后:回答按用户的要求判结局(记进运行记录和这一轮对话),只从办成的学
-                val judged = if (run.workflowAttemptId != null) workflowJudged else runCatching { run.settleOutcome(end, store) }.onFailure { Log.w(TAG, "outcome judging failed", it) }.getOrNull()
+                val judged = if (run.workflowAttemptId != null) workflowJudged else runCatching { run.settleOutcome(end, store) }.onFailure { MikaLog.w(TAG, "outcome judging failed", it) }.getOrNull()
                 // 回答如实说没办成、只办了一部分的,和放弃一样记成没办成;没判成的照交出算
                 val notDone = judged?.outcome == RunOutcome.Partial || judged?.outcome == RunOutcome.NotPossible
                 if (delivered && notDone && end is TaskState.Succeeded) run.triggerWindowKey?.let { key ->
                     runCatching { TriggerRuntime.actionFailed(app, key, judged?.reason?.ifBlank { null } ?: describe(end).second) }
-                        .onFailure { Log.w(TAG, "could not downgrade trigger result", it) }
+                        .onFailure { MikaLog.w(TAG, "could not downgrade trigger result", it) }
                 } else if (delivered && end is TaskState.Succeeded) run.triggerWindowKey?.let { key ->
                     runCatching { TriggerRuntime.delivered(app, key) }
-                        .onFailure { Log.w(TAG, "could not record trigger result", it) }
+                        .onFailure { MikaLog.w(TAG, "could not record trigger result", it) }
                 }
                 if (run.provenance.origin == RunOrigin.Ui && run.workflowAttemptId == null) runCatching { run.learnAfter(end, judged?.outcome, store) }
-                    .onFailure { Log.w(TAG, "learning after run failed", it) }
+                    .onFailure { MikaLog.w(TAG, "learning after run failed", it) }
             }
-        }.onFailure { Log.w(TAG, "result notification failed", it) }
+        }.onFailure { MikaLog.w(TAG, "result notification failed", it) }
         if (delivered) center.markDelivered(run)
         if (LockTriggerPolicy.shouldCheck(end)) {
             withContext(NonCancellable) {

@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.R
 import com.wangzan101.mika.calls.CallActionResult
+import com.wangzan101.mika.calls.CallText
+import com.wangzan101.mika.calls.callText
 import com.wangzan101.mika.calls.CallAudioMode
 import com.wangzan101.mika.calls.CallConfig
 import com.wangzan101.mika.calls.CallRuntime
@@ -102,7 +104,7 @@ internal fun CallVoiceScreen(runtime: CallRuntime, onBack: () -> Unit, onOpenSer
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                feedback = CallActionResult(false, e.message ?: failureText)
+                feedback = CallActionResult(false, e.callText() ?: CallText.raw(failureText))
             } finally {
                 busy = false
             }

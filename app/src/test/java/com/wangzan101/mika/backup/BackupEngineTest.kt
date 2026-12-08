@@ -381,6 +381,34 @@ class BackupEngineTest {
         assertTrue(dstFiles.listFiles().isNullOrEmpty())
     }
 
+    @Test fun backupFromNewerAppIsRefusedAndSameOrOlderIsAccepted() {
+        val srcFiles = tmp.newFolder("newer-src-files")
+        val srcPrefs = tmp.newFolder("newer-src-prefs")
+        buildSource(srcFiles, srcPrefs)
+        val out = ByteArrayOutputStream()
+        BackupEngine(srcFiles, srcPrefs, { exportCipher }, appVersionCode = 60).export(out)
+        val zip = out.toByteArray()
+
+        val dstFiles = tmp.newFolder("newer-dst-files")
+        val dstPrefs = tmp.newFolder("newer-dst-prefs")
+        val older = BackupEngine(dstFiles, dstPrefs, { importCipher }, appVersionCode = 59)
+        try {
+            older.inspect(ByteArrayInputStream(zip))
+            fail("inspect must refuse a backup from a newer app")
+        } catch (e: BackupFromNewerAppException) {
+            assertEquals(60L, e.backupVersionCode)
+        }
+        try {
+            older.import(ByteArrayInputStream(zip), replace = true)
+            fail("import must refuse a backup from a newer app")
+        } catch (_: BackupFromNewerAppException) {
+        }
+        assertTrue(dstFiles.listFiles().isNullOrEmpty())
+
+        BackupEngine(dstFiles, dstPrefs, { importCipher }, appVersionCode = 60).import(ByteArrayInputStream(zip), replace = true)
+        assertTrue(File(dstFiles, "settings/providers.json").isFile)
+    }
+
     @Test fun existingDataIsRefusedWithoutReplace() {
         val srcFiles = tmp.newFolder("src-files")
         val srcPrefs = tmp.newFolder("src-prefs")
@@ -422,6 +450,30 @@ class BackupEngineTest {
         dstFiles.write("voice-models/sensevoice-small-int8/1/tokens.txt", "keep")
         engine(dstFiles, dstPrefs, importCipher).import(ByteArrayInputStream(zip), replace = true)
         assertEquals("keep", File(dstFiles, "voice-models/sensevoice-small-int8/1/tokens.txt").readText())
+    }
+
+    /** 运行截图和个人回放是只在本机有用的大块媒体:按相对路径排除,同名目录在别处照常备份;覆盖导入不清本机的。 */
+    @Test fun bulkyMediaDirsNotBackedUpByPath() {
+        val srcFiles = tmp.newFolder("media-source")
+        val srcPrefs = tmp.newFolder("media-source-prefs")
+        buildSource(srcFiles, srcPrefs)
+        srcFiles.write("runs/r1/screens/0001.jpg", ByteArray(16))
+        srcFiles.write("runs/r1/run.json", "{}")
+        srcFiles.write("personal/replays/a/0001.jpg", ByteArray(16))
+        srcFiles.write("notes/screens/keep.txt", "keep")
+        val out = ByteArrayOutputStream()
+        val exported = engine(srcFiles, srcPrefs, exportCipher).export(out)
+        val keys = readZip(out.toByteArray()).keys
+        assertTrue(keys.none { it.contains("runs/r1/screens") || it.contains("personal/replays") })
+        assertTrue("files/runs/r1/run.json" in keys)
+        assertTrue("files/notes/screens/keep.txt" in keys)
+        assertTrue(exported.excluded.any { it.startsWith("runs/*/screens/") })
+
+        val dstFiles = tmp.newFolder("media-target")
+        val dstPrefs = tmp.newFolder("media-target-prefs")
+        dstFiles.write("runs/r9/screens/0001.jpg", "local")
+        engine(dstFiles, dstPrefs, importCipher).import(ByteArrayInputStream(out.toByteArray()), replace = true)
+        assertEquals("local", File(dstFiles, "runs/r9/screens/0001.jpg").readText())
     }
 
     /** 录音是分块加密、换机后解不开,而且体积大;整目录不进备份,覆盖导入时也不清掉本机已有的录音。 */

@@ -1,5 +1,7 @@
 package com.wangzan101.mika.core.cap.slack
 
+import com.wangzan101.mika.core.run.ChannelMarkup
+import com.wangzan101.mika.core.run.ChannelText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -63,15 +65,46 @@ data class SlackMessage(
     val files: List<SlackFile> = emptyList(),
 )
 
+/**
+ * 私信里的一条消息(Socket 事件或 conversations.history 里的一项)转成 [SlackMessage]:
+ * 只认普通消息和带文件的消息,机器人发的、编辑删除这类子类型都不要。两条来路同一套规则。
+ */
+internal fun slackImMessageOf(json: Json, event: JsonObject, channelId: String, eventId: String?, teamId: String): SlackMessage? {
+    if (event["type"]?.jsonPrimitive?.contentOrNull != "message") return null
+    val subtype = event["subtype"]?.jsonPrimitive?.contentOrNull
+    if (subtype != null && subtype != "file_share") return null
+    if (event["bot_id"]?.jsonPrimitive?.contentOrNull != null) return null
+    val userId = event["user"]?.jsonPrimitive?.contentOrNull ?: return null
+    val ts = event["ts"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val files = (event["files"] as? JsonArray)?.mapNotNull {
+        runCatching { json.decodeFromJsonElement(SlackFile.serializer(), it) }.getOrNull()
+    }.orEmpty()
+    return SlackMessage(
+        eventId = eventId ?: event["client_msg_id"]?.jsonPrimitive?.contentOrNull ?: "$channelId:$ts",
+        channelId = channelId,
+        channelType = "im",
+        userId = userId,
+        teamId = teamId,
+        text = event["text"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+        ts = ts,
+        threadTs = event["thread_ts"]?.jsonPrimitive?.contentOrNull,
+        files = files,
+    )
+}
+
+/** Slack 的 ts("秒.微秒")按数值比先后。 */
+fun slackTsAfter(ts: String, other: String): Boolean =
+    (ts.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO) > (other.toBigDecimalOrNull() ?: java.math.BigDecimal.ZERO)
+
 class SlackApiException(
     val errorCode: String,
     override val message: String,
-) : IOException(message)
+) : IOException(message), com.wangzan101.mika.core.run.ChannelRejection
 
 class SlackAuthException(
     val errorCode: String,
     message: String,
-) : IOException(message)
+) : IOException(message), com.wangzan101.mika.core.run.ChannelRejection
 
 class SlackSocketDisabledException(message: String) : IOException(message)
 
@@ -106,7 +139,7 @@ class SlackApi(
         threadTs: String? = null,
     ): String? = withContext(Dispatchers.IO) {
         val token = sanitizeToken(rawBotToken)
-        val chunks = splitSlackText(text)
+        val chunks = ChannelText.prepare(text, ChannelMarkup.SlackMrkdwn, MAX_MESSAGE_CHARS).ifEmpty { listOf(" ") }
         var firstTs: String? = null
         chunks.forEachIndexed { idx, chunk ->
             val payload = buildJsonObject {
@@ -126,6 +159,23 @@ class SlackApi(
         }
         firstTs
     }
+
+    /** 私信 [channelId] 里 [oldestTs] 之后的消息(不含它),按时间从旧到新。离线期间漏掉的消息靠它补。 */
+    suspend fun historyAfter(rawBotToken: String, channelId: String, oldestTs: String, limit: Int = 100): List<SlackMessage> =
+        withContext(Dispatchers.IO) {
+            val token = sanitizeToken(rawBotToken)
+            val raw = executeSlackCall(
+                Request.Builder()
+                    .url("$baseUrl/conversations.history?channel=${urlEncode(channelId)}&oldest=${urlEncode(oldestTs)}&limit=$limit")
+                    .header("Authorization", "Bearer $token")
+                    .get()
+                    .build(),
+            )
+            val messages = (json.parseToJsonElement(raw) as? JsonObject)?.get("messages") as? JsonArray ?: return@withContext emptyList()
+            messages.mapNotNull { (it as? JsonObject)?.let { e -> slackImMessageOf(json, e, channelId, eventId = null, teamId = "") } }
+                .filter { slackTsAfter(it.ts, oldestTs) }
+                .sortedBy { it.ts.toBigDecimalOrNull() }
+        }
 
     suspend fun deleteMessage(rawBotToken: String, channelId: String, ts: String): Unit = withContext(Dispatchers.IO) {
         val token = sanitizeToken(rawBotToken)
@@ -173,7 +223,7 @@ class SlackApi(
                 })
             })
             put("channel_id", channelId)
-            if (caption.isNotBlank()) put("initial_comment", caption.take(MAX_MESSAGE_CHARS))
+            if (caption.isNotBlank()) put("initial_comment", ChannelText.format(caption, ChannelMarkup.SlackMrkdwn).take(MAX_MESSAGE_CHARS))
         }.toString()
         postJson("$baseUrl/files.completeUploadExternal", token, completePayload)
     }
@@ -334,30 +384,5 @@ class SlackApi(
               }
             }
         """.trimIndent()
-
-        fun splitSlackText(text: String, maxLen: Int = MAX_MESSAGE_CHARS): List<String> {
-            val normalized = text.trim()
-            if (normalized.isEmpty()) return listOf(" ")
-            if (normalized.length <= maxLen) return listOf(normalized)
-            val out = mutableListOf<String>()
-            var pos = 0
-            while (pos < normalized.length) {
-                val end = (pos + maxLen).coerceAtMost(normalized.length)
-                if (end == normalized.length) {
-                    out += normalized.substring(pos)
-                    break
-                }
-                val slice = normalized.substring(pos, end)
-                val breakAt = slice.lastIndexOf("\n\n").takeIf { it > maxLen / 3 }
-                    ?: slice.lastIndexOf('\n').takeIf { it > maxLen / 3 }
-                    ?: slice.lastIndexOf(' ').takeIf { it > maxLen / 3 }
-                    // Hard cut: don't split a surrogate pair across two messages
-                    ?: if (normalized[pos + maxLen - 1].isHighSurrogate() && maxLen > 1) maxLen - 1 else maxLen
-                out += normalized.substring(pos, pos + breakAt).trimEnd()
-                pos += breakAt
-                while (pos < normalized.length && (normalized[pos] == '\n' || normalized[pos] == ' ')) pos++
-            }
-            return out.filter { it.isNotEmpty() }
-        }
     }
 }

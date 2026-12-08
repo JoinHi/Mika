@@ -34,7 +34,6 @@
     <string name="wechat_allow_unlock">Allow WeChat tasks to wake and unlock</string>
     <string name="wechat_allow_unlock_sub">Only tasks from your own linked WeChat private chat can try to wake and unlock this phone.</string>
     <string name="wechat_allow_unlock_foot">Off by default; rebinding turns it off. First enable “%3$s” in “%1$s › %2$s” and save your lock-screen PIN or password there, if you use one. This switch does not change that permission or use credentials sent through WeChat.</string>
-    <string name="wechat_unlock_failed">The WeChat task couldn’t wake or unlock the phone. Unlock it manually, or check wake and unlock permission in Mika’s WeChat settings, plus remote unlock permission and saved credentials in Settings › Advanced › Connect a computer.</string>
     <string name="wechat_bound_account">Linked account</string>
     <string name="wechat_current_account">Current WeChat user</string>
     <string name="wechat_message_scope">Message scope</string>

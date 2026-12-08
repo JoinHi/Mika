@@ -28,6 +28,7 @@
     <string name="browser_downloads">Downloads</string>
     <string name="browser_download_started">Downloading %1$s</string>
     <string name="browser_download_failed_start">Can’t download this file</string>
+    <string name="browser_download_too_large">This file is too large to download</string>
     <string name="browser_download_empty">No downloads yet</string>
     <string name="browser_download_running">Downloading…</string>
     <string name="browser_download_done">Downloaded</string>

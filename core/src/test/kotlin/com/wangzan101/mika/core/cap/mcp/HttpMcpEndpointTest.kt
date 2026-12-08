@@ -125,6 +125,44 @@ class HttpMcpEndpointTest {
         assertTrue(callBody.contains("\"q\":\"x\""))
     }
 
+    @Test(timeout = 20_000) fun expiredSessionReinitializesAndResendsWithFreshHeaders() = runBlocking {
+        // 会话 s-1 被服务端丢掉后回 404;重新 initialize 拿到 s-2 再发一次
+        val posts = java.util.concurrent.CopyOnWriteArrayList<okhttp3.mockwebserver.RecordedRequest>()
+        val bodies = java.util.concurrent.CopyOnWriteArrayList<String>()
+        var sessions = 0
+        server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+            override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): MockResponse {
+                if (request.method == "DELETE") return MockResponse().setResponseCode(200)
+                val body = request.body.readUtf8()
+                posts += request; bodies += body
+                val message = Json.parseToJsonElement(body).jsonObject
+                val id = message["id"] ?: return MockResponse().setResponseCode(202)
+                return when (message.getValue("method").jsonPrimitive.content) {
+                    "initialize" -> init("s-${++sessions}")
+                    "tools/list" -> tools(id.toString().toLong(), "search")
+                    else -> if (request.getHeader("Mcp-Session-Id") == "s-1") MockResponse().setResponseCode(404)
+                        else json("""{"jsonrpc":"2.0","id":$id,"result":{"content":[{"type":"text","text":"found"}]}}""")
+                }
+            }
+        }
+        var token = 0
+        suspend fun connect() = HttpMcpEndpoint.connect("demo", server.url("/mcp").toString(), OkHttpClient(),
+            timeoutSec = 5, headerSource = { mapOf("Authorization" to "Bearer t${++token}") }).getOrThrow()
+        val endpoint = ResilientMcpEndpoint(connect()) { connect() }
+        try {
+            val result = endpoint.call("search", buildJsonObject {})
+            assertFalse(result.text, result.isError)
+            assertEquals("found", result.text)
+            assertEquals(8, posts.size)
+            // 握手用连接那一刻的令牌;之后每次请求现取,不是只在开头取一次
+            assertEquals(listOf(1, 1, 1, 2, 3, 3, 3, 4).map { "Bearer t$it" }, posts.map { it.getHeader("Authorization") })
+            assertEquals("s-1", posts[3].getHeader("Mcp-Session-Id"))
+            assertTrue(bodies[4].contains("\"initialize\""))
+            assertEquals("s-2", posts[7].getHeader("Mcp-Session-Id"))
+            assertTrue(bodies[7].contains("tools/call"))
+        } finally { endpoint.close() }
+    }
+
     @Test fun parsesSseResponses() = runBlocking {
         server.enqueue(sse("""{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","serverInfo":{"name":"sse"}}}"""))
         server.enqueue(MockResponse().setResponseCode(202))

@@ -103,6 +103,7 @@ class DocsConsistencyTest {
         mcpToolNames + setOf(
             // 电脑侧控制 API 的名字(不是发给模型的工具);`task_` 因 task_memory_* 成了工具前缀后也要逐个列出。
             "task_steer", "task_id", "task_recovery", "task_files", "task_interrupted", "task_result_v2",
+            "miniapp_import", "run_export_chunks",
         )
     }
 

@@ -4,7 +4,7 @@
     <string name="plugins_install">Cài đặt plugin</string>
     <string name="plugins_installing">Đang cài đặt…</string>
     <string name="plugins_empty">Chưa có plugin nào</string>
-    <string name="plugins_empty_sub">Cài đặt tệp zip plugin để thêm kỹ năng Mika có thể đọc. Plugin không thể thay đổi cài đặt ứng dụng hoặc đọc dữ liệu khác của bạn.</string>
+    <string name="plugins_empty_sub">Cài tệp zip plugin để thêm kỹ năng mà Mika có thể đọc. Plugin chỉ có kỹ năng chỉ là văn bản và không đọc được dữ liệu của bạn. Plugin có công cụ script hoặc viết lại lời nhắc sẽ chạy script dưới danh nghĩa Mika, nên có thể đọc cuộc trò chuyện, bộ nhớ và khóa mô hình của bạn, đồng thời thay đổi dữ liệu và cài đặt của Mika. Chỉ cài plugin bạn tin tưởng.</string>
     <string name="plugins_enabled">Đã bật</string>
     <string name="plugins_skills">Kỹ năng</string>
     <string name="plugins_no_skills">Không có kỹ năng</string>
@@ -31,9 +31,17 @@
     <string name="env_vars_name">Tên</string>
     <string name="env_vars_value">Giá trị</string>
     <string name="env_vars_empty">Chưa có biến môi trường nào</string>
+    <string name="env_vars_empty_sub">Các biến thêm tại đây sẽ được truyền vào tập lệnh plugin và hook prompt khi chúng chạy.</string>
+    <string name="env_vars_edit">Chỉnh sửa biến</string>
+    <string name="env_vars_delete_title">Xóa biến?</string>
+    <string name="env_vars_delete_body">Xóa “%1$s”? Tập lệnh plugin và hook prompt sẽ không còn nhận được biến này nữa.</string>
+    <string name="env_vars_value_hidden">Giá trị đã ẩn</string>
+    <string name="env_vars_name_placeholder">ví dụ: MIKA_TRANSLATE_KEY</string>
+    <string name="env_vars_name_invalid">Tên không thể chứa “=” hoặc ký tự xuống dòng.</string>
+    <string name="env_vars_overwrite_hint">Đã có biến trùng tên và giá trị sẽ được thay thế khi lưu.</string>
     <string name="plugins_disclosure_title">Plugin này có thể làm gì</string>
     <string name="plugins_disclosure_prompt">Viết lại prompt hệ thống</string>
-    <string name="plugins_disclosure_reads">Có thể đọc cuộc trò chuyện, bộ nhớ và khóa mô hình của bạn</string>
+    <string name="plugins_disclosure_reads">Script của nó chạy dưới danh nghĩa Mika: có thể đọc cuộc trò chuyện, bộ nhớ và khóa mô hình của bạn, đồng thời thay đổi dữ liệu và cài đặt của Mika. Chỉ giữ lại nếu bạn tin tưởng.</string>
     <string name="plugins_rules">Quy tắc prompt</string>
     <string name="plugins_rules_view">Xem</string>
     <string name="plugins_rules_restore">Khôi phục mặc định</string>

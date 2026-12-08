@@ -25,4 +25,5 @@
     <string name="device_local_foot">Desactivado por defecto. Funciona por su cuenta: no cambia «Permitir activación y desbloqueo remotos» en Conectar un ordenador, y ese interruptor tampoco cambia este. Usa la misma credencial cifrada del bloqueo de pantalla de abajo; un intento fallido pausa los siguientes.</string>
     <string name="device_local_unlock_failed">La tarea no pudo activar ni desbloquear el teléfono. Desbloquéalo tú mismo, o revisa «Ejecutar tareas con la pantalla bloqueada» y la credencial del bloqueo de pantalla guardada en Ajustes › Ejecución de tareas.</string>
     <string name="device_access_credential_required">Sin configurar · este teléfono tiene bloqueo de pantalla; el desbloqueo automático necesita su PIN o contraseña</string>
+    <string name="device_access_unlock_unsupported">No disponible en este teléfono · en versiones anteriores a Android 13, Mika no puede introducir el PIN o la contraseña de bloqueo, así que no puede ejecutarse con el teléfono bloqueado. Desbloquéalo tú primero</string>
 </resources>

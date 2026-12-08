@@ -163,7 +163,7 @@ class TelegramStore(
         peer: ChannelPeer,
         text: String,
         replyToAskId: String? = null,
-        imageFailure: Boolean = false,
+        noticeOnly: Boolean = false,
         expectedAccount: TelegramAccount? = null,
         requireMatchingAsk: Boolean? = null,
         sourceImages: List<SavedTelegramImage>? = null,
@@ -175,7 +175,7 @@ class TelegramStore(
         }
         val next = state.copy(
             recentSources = sources,
-            pending = state.pending + PendingTelegramMessage(messageId, peer, text, replyToAskId, imageFailure, requireMatchingAsk),
+            pending = state.pending + PendingTelegramMessage(messageId, peer, text, replyToAskId, noticeOnly, requireMatchingAsk),
         )
         saveState(next)
         state = next

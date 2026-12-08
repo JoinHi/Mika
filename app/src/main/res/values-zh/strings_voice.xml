@@ -64,4 +64,5 @@
     <string name="capsule_voice_not_ready">还不能语音输入 · 点这里</string>
     <string name="capsule_voice_service_need_mic">语音识别还不能录音 · 点这里</string>
     <string name="capsule_voice_open">打开 Mika</string>
+    <string name="voice_tts_shut_down">%1$s 已被服务商停用，朗读已改用系统语音；想换别的模型可以在下面重新选。</string>
 </resources>

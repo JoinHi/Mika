@@ -129,9 +129,14 @@ internal class CommsData(private val context: Context, private val shell: ShellB
     }
 
     suspend fun send(to: String, text: String, sim: String?): JsonObject {
-        val manager = run {
-            val base = if (Build.VERSION.SDK_INT >= 31) context.getSystemService(SmsManager::class.java) else @Suppress("DEPRECATION") SmsManager.getDefault()
-            sim?.toIntOrNull()?.let { base.createForSubscriptionId(it) } ?: base
+        val subId = sim?.toIntOrNull()
+        // createForSubscriptionId 是安卓 12 才有的;安卓 10、11 用同样作用的 getSmsManagerForSubscriptionId。
+        val manager = if (Build.VERSION.SDK_INT >= 31) {
+            val base = context.getSystemService(SmsManager::class.java)
+            subId?.let { base.createForSubscriptionId(it) } ?: base
+        } else {
+            @Suppress("DEPRECATION")
+            subId?.let { SmsManager.getSmsManagerForSubscriptionId(it) } ?: SmsManager.getDefault()
         }
         val parts = manager.divideMessage(text)
         val action = "com.wangzan101.mika.SMS_SENT.${seq.incrementAndGet()}"

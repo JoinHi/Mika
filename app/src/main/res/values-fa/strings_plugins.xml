@@ -4,7 +4,7 @@
     <string name="plugins_install">نصب افزونه</string>
     <string name="plugins_installing">در حال نصب…</string>
     <string name="plugins_empty">هنوز افزونه‌ای نیست</string>
-    <string name="plugins_empty_sub">یک فایل zip افزونه نصب کنید تا مهارت‌هایی که Mika می‌تواند بخواند اضافه شود. افزونه نمی‌تواند تنظیمات برنامه را تغییر دهد یا داده‌های دیگر شما را بخواند.</string>
+    <string name="plugins_empty_sub">با نصب فایل zip افزونه می‌توانید مهارت‌هایی اضافه کنید که Mika می‌تواند بخواند. افزونه‌ای که فقط مهارت دارد صرفاً متن است و نمی‌تواند داده‌های شما را بخواند. افزونه‌ای که ابزار اسکریپتی دارد یا دستور سیستم را بازنویسی می‌کند، اسکریپت‌هایش را به‌عنوان Mika اجرا می‌کند، پس می‌تواند گفتگوها، حافظه و کلیدهای مدل شما را بخواند و داده‌ها و تنظیمات Mika را تغییر دهد. فقط افزونه‌هایی را نصب کنید که به آن‌ها اعتماد دارید.</string>
     <string name="plugins_enabled">فعال</string>
     <string name="plugins_skills">مهارت‌ها</string>
     <string name="plugins_no_skills">بدون مهارت</string>
@@ -33,9 +33,17 @@
     <string name="env_vars_name">نام</string>
     <string name="env_vars_value">مقدار</string>
     <string name="env_vars_empty">هنوز متغیر محیطی وجود ندارد</string>
+    <string name="env_vars_empty_sub">متغیرهایی که اینجا اضافه می‌شوند هنگام اجرای اسکریپت‌های افزونه و قلاب‌های پرامپت در اختیار آن‌ها قرار می‌گیرند.</string>
+    <string name="env_vars_edit">ویرایش متغیر</string>
+    <string name="env_vars_delete_title">حذف متغیر؟</string>
+    <string name="env_vars_delete_body">«%1$s» حذف شود؟ اسکریپت‌های افزونه و قلاب‌های پرامپت دیگر آن را دریافت نخواهند کرد.</string>
+    <string name="env_vars_value_hidden">مقدار پنهان</string>
+    <string name="env_vars_name_placeholder">مثلاً MIKA_TRANSLATE_KEY</string>
+    <string name="env_vars_name_invalid">نام نمی‌تواند شامل «=» یا شکست خط باشد.</string>
+    <string name="env_vars_overwrite_hint">متغیری با این نام از قبل وجود دارد و جایگزین خواهد شد.</string>
     <string name="plugins_disclosure_title">این افزونه چه می‌کند</string>
     <string name="plugins_disclosure_prompt">پرامپت سیستم را بازنویسی می‌کند</string>
-    <string name="plugins_disclosure_reads">می‌تواند گفتگوها، حافظه و کلیدهای مدل را بخواند</string>
+    <string name="plugins_disclosure_reads">اسکریپت‌های آن به‌عنوان Mika اجرا می‌شوند: می‌توانند گفتگوها، حافظه و کلیدهای مدل شما را بخوانند و داده‌ها و تنظیمات Mika را تغییر دهند. فقط اگر به آن اعتماد دارید نگهش دارید.</string>
     <string name="plugins_rules">قوانین پرامپت</string>
     <string name="plugins_rules_view">مشاهده</string>
     <string name="plugins_rules_restore">بازگردانی پیش‌فرض</string>

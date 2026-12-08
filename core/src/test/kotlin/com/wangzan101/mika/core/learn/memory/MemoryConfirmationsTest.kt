@@ -329,6 +329,48 @@ class MemoryConfirmationsTest {
         notProposals("Saya sudah mencatat alamatmu.", "Alamat sudah tersimpan.") // 我已经记下了你的地址 / 地址已保存
     }
 
+    /**
+     * 每种语言(语言块)各一组:用户用那种语言肯定,助手上一轮用那种语言提议、没打问号,也要登记上。
+     * 认提议不能只靠问号;新加一块语言,这里必须同时加上它的说法,否则第一条断言就报。
+     */
+    private val unpunctuatedNativeTurns: Map<String, Pair<List<String>, List<String>>> = mapOf(
+        "zh-en" to (listOf("好的，我家住张江路100号", "Sure, it's Zhangjiang 100") to
+            listOf("我建议把这个地址记下来", "I can remember it for you")),
+        "zh-Hant" to (listOf("好的，我住在張江路100號", "沒錯") to
+            listOf("我建議把這個地址記下來", "我可以幫你記住")),
+        "ja" to (listOf("はい、住所は張江路100号です", "ええ") to
+            listOf("住所を覚えておきましょう。", "覚えておくことはできます。")),
+        "ko" to (listOf("네, 주소는 장강로 100호예요", "좋아요") to
+            listOf("제가 기억해 둘게요.", "원하시면 기억해 드릴게요.")),
+        "ru" to (listOf("Да, адрес — Чжанцзянлу 100", "Конечно") to
+            listOf("Могу запомнить ваш адрес.", "Предлагаю сохранить адрес.")),
+        "es" to (listOf("Sí, vivo en la calle Zhangjiang 100", "Claro") to
+            listOf("Puedo recordar tu dirección.", "Te sugiero guardarla.")),
+        "pt" to (listOf("Sim, moro na rua Zhangjiang 100", "Claro") to
+            listOf("Posso guardar a tua morada.", "Sugiro guardar a morada.")),
+        "tr" to (listOf("Evet, adresim Zhangjiang Caddesi 100", "Tamam") to
+            listOf("Adresini kaydedeyim mi", "Hatırlayabilirim.")),
+        "ar" to (listOf("نعم، عنواني هو تشانغجيانغ 100", "موافق") to // 是，我的地址是张江路100号 / 同意
+            listOf("هل أحفظ هذا العنوان", "يمكنني حفظ العنوان.", "أقترح أن أحفظ العنوان.")), // 要我存下这个地址吗 / 我可以存下地址 / 我建议存下地址
+        "fa" to (listOf("بله، آدرسم چانگجیانگ ۱۰۰ است", "باشه") to // 是，我的地址是张江路100号 / 好
+            listOf("می‌توانم آدرس را ذخیره کنم.", "می‌توانم آدرس را به خاطر بسپارم.", "بهتره آدرس را یادت باشه.")), // 我可以存下地址 / 我可以记住地址 / 你最好记住地址
+        "vi" to (listOf("Vâng, địa chỉ của mình là Zhangjiang 100", "Đồng ý") to
+            listOf("Mình lưu địa chỉ này nhé", "Mình có thể nhớ địa chỉ này.")),
+        "id" to (listOf("Iya, alamat saya Zhangjiang 100", "Setuju") to
+            listOf("Saya bisa mencatat alamat ini.", "Sebaiknya alamat ini dicatat.")),
+    )
+
+    @Test fun everyLanguageRegistersAnUnpunctuatedNativeProposal() {
+        assertEquals(MemoryConfirmations.languages.toSet(), unpunctuatedNativeTurns.keys)
+        for ((lang, turns) in unpunctuatedNativeTurns) {
+            val (replies, proposals) = turns
+            for (proposal in proposals) {
+                assertFalse("$lang 的提议不该带问号: $proposal", proposal.any { it in "?？؟" })
+                for (reply in replies) assertTrue("$lang: 「$reply」 ← 「$proposal」", registered(reply, proposal))
+            }
+        }
+    }
+
     // 单字的肯定(行、예)登记得上,只是不足 2 个字不能当引文——那是引文原有的规矩,不是没认出来
     @Test fun oneLetterConfirmationsAreRecognisedButTooShortToQuote() {
         for (text in listOf("行", "예", "응")) assertTrue(text, MemoryConfirmations.confirms(text))

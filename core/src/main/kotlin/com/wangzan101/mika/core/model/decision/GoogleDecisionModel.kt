@@ -1,6 +1,7 @@
 package com.wangzan101.mika.core.model.decision
 
 import com.wangzan101.mika.core.model.HttpSupport
+import com.wangzan101.mika.core.model.ModelAccessErrors
 import com.wangzan101.mika.core.model.ModelError
 import com.wangzan101.mika.core.model.ModelHttp
 import com.wangzan101.mika.core.model.Usage
@@ -159,6 +160,8 @@ class GoogleDecisionModel(
             throw error
         } catch (error: ModelError.RateLimited) {
             throw error
+        } catch (error: ModelError.ModelNotAvailable) {
+            throw error
         } catch (error: ModelError.Proxy) {
             throw ModelError.Proxy(error.failure)
         } catch (_: Exception) {
@@ -176,9 +179,13 @@ class GoogleDecisionModel(
      * HTTP 失败按 Gemini 的说法分类:失效的 Key(Gemini 对它的答复是 400 + API_KEY_INVALID)和
      * 401/403 一样是鉴权失败;402 是额度;429 是限流。这三类用通用的 [ModelError],密钥池据此冷却或耗尽这把、换下一把;
      * 其余的 5xx 等照旧记成 HTTP 失败。
+     * 403 也可能说的是「这个账号用不了这个模型」(没开通、没权限):那不是 Key 的问题,和对话、搜索接地一样认成模型用不了,
+     * [com.wangzan101.mika.core.model.keyRejectionOf] 对它只换这一把、不在池里记账——借用的 Gemini 服务商密钥池,
+     * 记账会把对话、生图还能用的 Key 标成耗尽。
      */
     private fun httpFailure(reply: ModelHttp.Reply): Exception = when {
-        reply.status == 401 || reply.status == 403 -> ModelError.Auth()
+        reply.status == 403 -> (ModelAccessErrors.of(reply.status, reply.body, modelName) as? ModelError.ModelNotAvailable) ?: ModelError.Auth()
+        reply.status == 401 -> ModelError.Auth()
         reply.status == 402 -> ModelError.QuotaExceeded()
         reply.status == 429 -> ModelError.RateLimited(HttpSupport.retryAfterMs(reply.retryAfter, reply.body))
         ModelHttp.isGeminiInvalidKey(reply.status, reply.body) -> ModelError.Auth()

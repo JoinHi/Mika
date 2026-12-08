@@ -75,4 +75,16 @@ class RelayGatewayTest {
         assertNotNull(unreachable)
         assertFalse(unreachable!!.unauthorized)
     }
+
+    /**
+     * 网关对配对的限流(同一客户端一分钟内超过 5 次)和配对码填错都是 403,只差 body 里的错误码;
+     * 中间设备拦下来的 403 连网关的格式都不是。只有网关明说配对码无效才算配对码被拒。
+     */
+    @Test fun onlyTheGatewaysInvalidCodeCountsAsARejectedPairingCode() = runBlocking {
+        assertFalse("rate limited", pairFailure { it.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"access_denied"}""")) }.unauthorized)
+        assertFalse("blocked by a proxy", pairFailure { it.enqueue(MockResponse().setResponseCode(403).setBody("<html><body>403 Forbidden</body></html>")) }.unauthorized)
+        assertFalse("empty body", pairFailure { it.enqueue(MockResponse().setResponseCode(403)) }.unauthorized)
+        assertFalse("another gateway error", pairFailure { it.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"invalid_device_token"}""")) }.unauthorized)
+        assertTrue("wrong code", pairFailure { it.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"invalid_pairing_code"}""")) }.unauthorized)
+    }
 }

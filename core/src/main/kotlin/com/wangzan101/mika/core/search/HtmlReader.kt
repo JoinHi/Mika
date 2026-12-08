@@ -34,7 +34,8 @@ internal object HtmlReader {
         return Read(title, blocks.joinToString("\n\n"), links)
     }
 
-    private fun render(node: Node, out: StringBuilder, blocks: MutableList<String>) {
+    /** [cell] 为真表示正走在表格单元格里(见 pre 那一支)。 */
+    private fun render(node: Node, out: StringBuilder, blocks: MutableList<String>, cell: Boolean = false) {
         when (node) {
             is TextNode -> out.append(node.text())
             is Element -> {
@@ -43,31 +44,35 @@ internal object HtmlReader {
                     tag == "br" -> out.append('\n')
                     tag.length == 2 && tag[0] == 'h' && tag[1] in '1'..'6' -> {
                         out.append("\n\n").append("#".repeat(tag[1] - '0')).append(' ')
-                        node.childNodes().forEach { render(it, out, blocks) }
+                        node.childNodes().forEach { render(it, out, blocks, cell) }
                         out.append("\n\n")
                     }
                     // 列表项之间不空行:每项只在前面换行,列表本身是块,结束时换行
                     tag == "li" -> {
                         out.append("\n- ")
-                        node.childNodes().forEach { render(it, out, blocks) }
+                        node.childNodes().forEach { render(it, out, blocks, cell) }
                     }
                     tag == "pre" -> {
                         val pre = node.wholeText()
                         if (pre.isNotBlank()) {
-                            flushProse(out, blocks)
-                            blocks += pre
+                            // 单元格里的 pre 是这一格的文字:接进正文流,后面的「 | 」才接得上;单独成块会把这一行拆散
+                            if (cell) out.append(pre)
+                            else {
+                                flushProse(out, blocks)
+                                blocks += pre
+                            }
                         }
                     }
                     tag == "td" || tag == "th" -> {
-                        node.childNodes().forEach { render(it, out, blocks) }
+                        node.childNodes().forEach { render(it, out, blocks, cell = true) }
                         out.append(" | ")
                     }
                     tag in BLOCKS -> {
                         out.append('\n')
-                        node.childNodes().forEach { render(it, out, blocks) }
+                        node.childNodes().forEach { render(it, out, blocks, cell) }
                         out.append('\n')
                     }
-                    else -> node.childNodes().forEach { render(it, out, blocks) }
+                    else -> node.childNodes().forEach { render(it, out, blocks, cell) }
                 }
             }
         }

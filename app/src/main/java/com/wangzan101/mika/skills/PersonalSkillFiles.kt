@@ -145,6 +145,8 @@ class PersonalSkillFiles(dir: File) : PersonalSkills {
         val undo = UUID.randomUUID().toString()
         if (target.isDirectory) target.copyRecursively(File(archiveDir, undo), overwrite = true)
         log(undo, "restore", name, target.isDirectory, protect = revision)
+        // 整份换回旧版:当前这版多出来的附件不留(和 approve、putImported 一样),否则两版的脚本会一起同步进沙箱
+        target.deleteRecursively()
         before.copyRecursively(target, overwrite = true)
         changed()
         return true

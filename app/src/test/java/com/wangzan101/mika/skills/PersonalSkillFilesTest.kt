@@ -6,6 +6,7 @@ import com.wangzan101.mika.core.learn.skills.SkillOutcomes
 import com.wangzan101.mika.core.learn.skills.SkillResult
 import com.wangzan101.mika.core.learn.skills.SkillStatus
 import com.wangzan101.mika.core.learn.skills.SkillOrigin
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -288,5 +289,46 @@ class PersonalSkillFilesTest {
         val restored = files()
         assertEquals(big.size, restored.readFile("pdf", "scripts/extract.py")!!.size)
         assertEquals("v7", restored.get("pdf")!!.markdown.substringAfter("description: ").substringBefore("\n"))
+    }
+
+    private val importOrigin =
+        SkillOrigin(kind = SkillOrigin.KIND_GITHUB, url = "https://github.com/o/r", importedAt = 1, format = SkillOrigin.FORMAT_STANDARD)
+    private fun importedSkill(body: String) =
+        PersonalSkill("pdf", "---\nname: pdf\ndescription: $body\n---\nRead PDFs.\n", SkillStatus.trial, null, null, 1L, emptyList(), origin = importOrigin)
+
+    /**
+     * 恢复上一版导入技能:整个目录换回旧版,新版多出来的附件不留——留着的话两版的脚本会一起同步进沙箱。
+     * 撤销恢复同理:回到新版,旧版独有的附件也不留。
+     */
+    @Test fun restoringAnOlderImportLeavesNoFilesFromTheNewerOne() {
+        val old = "old script".toByteArray()
+        val f = files()
+        f.putImported(importedSkill("PDF tools v1"), mapOf("scripts/extract.py" to old, "reference.md" to "# r".toByteArray()))
+        f.putImported(importedSkill("PDF tools v2"), mapOf("scripts/extract2.py" to "new script".toByteArray()))
+
+        assertTrue(f.restore(f.revisions("pdf").first().id))
+        val restored = files()
+        assertTrue(restored.get("pdf")!!.markdown.contains("description: PDF tools v1\n"))
+        assertEquals(listOf("reference.md", "scripts/extract.py"), restored.files("pdf"))
+        assertArrayEquals(old, restored.readFile("pdf", "scripts/extract.py"))
+        assertNull(restored.readFile("pdf", "scripts/extract2.py"))
+        assertFalse("imported/pdf/scripts/extract2.py" in restored.importedFiles())
+
+        assertTrue(restored.restore(restored.revisions("pdf").first().id))
+        val undone = files()
+        assertTrue(undone.get("pdf")!!.markdown.contains("description: PDF tools v2\n"))
+        assertEquals(listOf("scripts/extract2.py"), undone.files("pdf"))
+    }
+
+    /** 被删除的导入技能从旧版恢复:目录已经不在了,恢复后旧版和它的附件原样回来。 */
+    @Test fun restoringARemovedImportBringsBackItsFiles() {
+        val f = files()
+        f.putImported(importedSkill("PDF tools"), mapOf("reference.md" to "# r".toByteArray()))
+        f.remove("pdf")
+        assertFalse(File(tmp.root, "skills/personal/pdf").exists())
+
+        assertTrue(f.restore(f.revisions("pdf").first().id))
+        assertEquals(listOf("reference.md"), files().files("pdf"))
+        assertEquals("# r", files().readFile("pdf", "reference.md")!!.decodeToString())
     }
 }

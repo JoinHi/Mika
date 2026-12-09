@@ -1,7 +1,11 @@
 package com.wangzan101.mika.calls
 
+import android.util.Log
+import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.calls.VolcRealtimeProtocol.string
+import com.wangzan101.mika.core.frontdesk.DeskTools
 import java.io.IOException
+import java.util.Base64
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -120,6 +124,13 @@ class VolcRealtimeClient internal constructor(
             Request.Builder().url(openAiUrl).header("Authorization", "Bearer " + credentials.apiKey).build()
         } else Request.Builder().url(endpoint).apply { credentials.applyHeaders(this) }.build()
         val transcription = openAiUrl?.let(OpenAiCallProtocol::transcriptionModel)
+        if (BuildConfig.DEBUG) runCatching {
+            Log.d(
+                "MikaRealtime",
+                "connect protocol=${config.protocol} host=${openAiUrl?.host ?: "volc"} model=${config.model} " +
+                    "resolvedModel=${openAiUrl?.queryParameter("model") ?: config.model} screenVision=${config.screenVisionTool}",
+            )
+        }
         val session = VolcRealtimeSession(config, closeTimeoutMs, noticeMatchTimeoutMs, transcription)
         // Self-hosted servers (LocalAI) load their models before session.created.
         val timeoutMs = if (openAiUrl != null && transcription == null) maxOf(connectTimeoutMs, 60_000) else connectTimeoutMs
@@ -168,8 +179,16 @@ class VolcRealtimeSession internal constructor(
     private class ToolBatch(val ids: List<String>)
     private class ToolCall(val batch: ToolBatch, val responseId: String?) {
         var result: JsonObject? = null
+        var imageJpeg: ByteArray? = null
+        var imageCaption: String = ""
         var sent = false
     }
+    /** 兼容端点若拒收 input_image，在本会话内自动熔断为 false，降级为纯文本摘要且不断开通话。 */
+    @Volatile private var visionSupported = true
+    private var lastImageItemId: String? = null
+    private var pendingImageItemId: String? = null
+    private var screenContextServed = false
+    private var imageSeq = 0L
     // Never evict IDs: eviction would allow an old delivery to press the keys twice.
     private val toolCalls = LinkedHashMap<String, ToolCall>()
     private var currentUserItem: String? = null
@@ -220,7 +239,11 @@ class VolcRealtimeSession internal constructor(
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) = socketClosed(code)
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             val code = response?.code
+            val bodySnippet = if (BuildConfig.DEBUG) runCatching { response?.body?.string()?.take(300) }.getOrNull() else null
             response?.close()
+            if (BuildConfig.DEBUG) runCatching {
+                Log.w("MikaRealtime", "ws onFailure phase=$phase http=$code err=${t.javaClass.simpleName}:${t.message} body=$bodySnippet")
+            }
             val kind = when (code) {
                 401, 403 -> VolcRealtimeException.Kind.AUTH
                 429 -> VolcRealtimeException.Kind.RATE_LIMITED
@@ -293,6 +316,27 @@ class VolcRealtimeSession internal constructor(
         return send(OpenAiCallProtocol.systemNote(text))
     }
 
+    @Synchronized override fun invalidateScreenImage(noticeText: String?): Boolean {
+        if (!openAi || phase != Phase.ACTIVE) return false
+        val hadImage = lastImageItemId != null
+        val hadContext = hadImage || screenContextServed
+        if (!hadContext) return false
+        screenContextServed = false
+        var sentAny = false
+        lastImageItemId?.let { prev ->
+            lastImageItemId = null
+            pendingImageItemId = null
+            if (!send(OpenAiCallProtocol.deleteItem(prev))) return false
+            sentAny = true
+        }
+        val note = noticeText?.trim().orEmpty()
+        if (note.isNotEmpty() && note.length <= VolcRealtimeProtocol.MAX_TOOL_RESULT_CHARS) {
+            if (!send(OpenAiCallProtocol.systemNote(note))) return false
+            sentAny = true
+        }
+        return sentAny
+    }
+
     /** 未确认播完的汇报;只认服务端明确关联的回复,不把下一段音频猜成自己的。 */
     private class PendingNotice(val id: String, val ended: (Boolean) -> Unit) {
         var responseId: String? = null
@@ -360,12 +404,27 @@ class VolcRealtimeSession internal constructor(
     }
 
     /** Once per call ID. A provider batch is returned together after all its tools finish. */
-    @Synchronized override fun sendToolResult(callId: String, result: JsonObject): Boolean {
+    @Synchronized override fun sendToolResult(callId: String, result: JsonObject): Boolean =
+        sendToolResultWithImage(callId, result, imageJpeg = null, imageCaption = "")
+
+    @Synchronized override fun sendToolResultWithImage(
+        callId: String,
+        result: JsonObject,
+        imageJpeg: ByteArray?,
+        imageCaption: String,
+    ): Boolean {
         if (phase != Phase.ACTIVE || !(config.enablePhoneDtmf || config.agentTools) ||
             result.toString().length > VolcRealtimeProtocol.MAX_TOOL_RESULT_CHARS) return false
         val call = toolCalls[callId] ?: return false
         if (call.result != null || call.sent) return false
         call.result = result
+        if (openAi && imageJpeg != null && imageJpeg.isNotEmpty() && visionSupported) {
+            call.imageJpeg = imageJpeg
+            call.imageCaption = imageCaption
+        }
+        if (openAi && (result["status"] as? JsonPrimitive)?.content == "ok" && result.containsKey("surface")) {
+            screenContextServed = true
+        }
         return flushToolBatch(call.batch)
     }
 
@@ -395,6 +454,7 @@ class VolcRealtimeSession internal constructor(
     }
 
     @Synchronized private fun invalidFrame() {
+        if (BuildConfig.DEBUG) runCatching { Log.w("MikaRealtime", "invalidFrame phase=$phase openAi=$openAi") }
         if (phase == Phase.CREATING || phase == Phase.CONFIGURING_TOOLS || phase == Phase.ACTIVE) abort(VolcRealtimeException(VolcRealtimeException.Kind.PROTOCOL))
     }
 
@@ -427,6 +487,7 @@ class VolcRealtimeSession internal constructor(
                 ready.complete(Unit)
             }
             VolcRealtimeProtocol.SESSION_CLOSED -> {
+                if (BuildConfig.DEBUG) runCatching { Log.w("MikaRealtime", "session.closed phase=$phase") }
                 if (phase == Phase.CREATING || phase == Phase.CONFIGURING_TOOLS) {
                     abort(VolcRealtimeException(VolcRealtimeException.Kind.PROVIDER))
                 } else {
@@ -438,9 +499,26 @@ class VolcRealtimeSession internal constructor(
             // A truncate racing a cancelled reply names an item the server already dropped; harmless.
             VolcRealtimeProtocol.ERROR -> if (openAi && (frame["error"] as? JsonObject)?.string("code") == "invalid_item_id") {
                 return
+            } else if (openAi && OpenAiCallProtocol.isImageUnsupportedError(frame["error"] as? JsonObject, pendingImageItemId)) {
+                if (BuildConfig.DEBUG) runCatching {
+                    val e = frame["error"] as? JsonObject
+                    Log.w("MikaRealtime", "image unsupported degraded code=${e?.string("code")} param=${e?.string("param")} msg=${e?.string("message")?.take(200)}")
+                }
+                visionSupported = false
+                lastImageItemId = null
+                pendingImageItemId = null
+                return
             } else {
+                val errObj = frame["error"] as? JsonObject
+                if (BuildConfig.DEBUG) runCatching {
+                    Log.w(
+                        "MikaRealtime",
+                        "server error phase=$phase openAi=$openAi type=${errObj?.string("type")} code=${errObj?.string("code") ?: VolcRealtimeProtocol.errorCode(frame)} " +
+                            "param=${errObj?.string("param")} msg=${errObj?.string("message")?.take(300)}",
+                    )
+                }
                 val code = VolcRealtimeProtocol.errorCode(frame)
-                val kind = if (openAi) OpenAiCallProtocol.errorKind(frame["error"] as? JsonObject) else when (code) {
+                val kind = if (openAi) OpenAiCallProtocol.errorKind(errObj) else when (code) {
                     401L, 403L -> VolcRealtimeException.Kind.AUTH
                     429L -> VolcRealtimeException.Kind.RATE_LIMITED
                     else -> VolcRealtimeException.Kind.PROVIDER
@@ -456,6 +534,10 @@ class VolcRealtimeSession internal constructor(
                 val response = frame["response"] as? JsonObject
                 bindNotice((response?.get("metadata") as? JsonObject)?.string("mika_notice_id"), response?.string("id"))
                 acceptResponseIdentity(response?.string("id"))
+            }
+            "conversation.item.created", "conversation.item.added" -> if (openAi) {
+                val createdId = (frame["item"] as? JsonObject)?.string("id")
+                if (createdId != null && createdId == pendingImageItemId) pendingImageItemId = null
             }
             "response.done" -> if (openAi) handleOpenAiResponse(frame)
             VolcRealtimeProtocol.FUNCTION_CALL -> if (!openAi) receiveFunctionCalls(frame, responseId)
@@ -704,6 +786,8 @@ class VolcRealtimeSession internal constructor(
                     if (arguments == null || !VolcRealtimeProtocol.validDeskArguments(name!!, arguments)) "invalid_arguments" else null
                 name in VolcRealtimeProtocol.deskToolNames && config.agentTools ->
                     if (arguments == null || !VolcRealtimeProtocol.validDeskArguments(name!!, arguments)) "invalid_arguments" else null
+                name == DeskTools.GET_CURRENT_SCREEN && openAi && config.agentTools && config.screenVisionTool ->
+                    if (arguments == null || !VolcRealtimeProtocol.validDeskArguments(name, arguments)) "invalid_arguments" else null
                 else -> "unsupported_tool"
             }
             if (error != null) {
@@ -733,10 +817,30 @@ class VolcRealtimeSession internal constructor(
         if (calls.any { it.result == null }) return true
         val results = batch.ids.map { it to toolCalls.getValue(it).result!! }
         val sent = if (openAi) {
-            results.all { (id, result) -> send(OpenAiCallProtocol.toolResult(id, result)) } &&
-                (isRetiredResponse(calls.first().responseId) || send("""{"type":"response.create"}"""))
+            val imageCall = if (visionSupported) calls.lastOrNull { it.imageJpeg != null } else null
+            var ok = true
+            if (imageCall != null && lastImageItemId != null) {
+                val prev = lastImageItemId!!
+                lastImageItemId = null
+                pendingImageItemId = null
+                ok = send(OpenAiCallProtocol.deleteItem(prev))
+            }
+            if (ok) ok = results.all { (id, result) -> send(OpenAiCallProtocol.toolResult(id, result)) }
+            if (ok && imageCall != null) {
+                val nextId = "mika_scr_${++imageSeq}"
+                val base64 = Base64.getEncoder().encodeToString(imageCall.imageJpeg!!)
+                ok = send(OpenAiCallProtocol.userImageItem(nextId, imageCall.imageCaption, base64))
+                if (ok) {
+                    lastImageItemId = nextId
+                    pendingImageItemId = nextId
+                }
+            }
+            if (ok && !isRetiredResponse(calls.first().responseId)) {
+                ok = send("""{"type":"response.create"}""")
+            }
+            ok
         } else send(VolcRealtimeProtocol.toolResults(nextId(), results))
-        if (sent) calls.forEach { it.sent = true; it.result = null }
+        if (sent) calls.forEach { it.sent = true; it.result = null; it.imageJpeg = null; it.imageCaption = "" }
         return sent
     }
 
@@ -825,8 +929,9 @@ class VolcRealtimeSession internal constructor(
 
     private fun send(frame: String): Boolean {
         val connection = socket
-        if (connection != null && connection.queueSize() + frame.length <= MAX_SEND_QUEUE_BYTES && connection.send(frame)) return true
-        val kind = if (connection != null && connection.queueSize() + frame.length > MAX_SEND_QUEUE_BYTES) {
+        val maxQueue = if (openAi) VolcRealtimeProtocol.OPENAI_MAX_SEND_QUEUE_BYTES else MAX_SEND_QUEUE_BYTES
+        if (connection != null && connection.queueSize() + frame.length <= maxQueue && connection.send(frame)) return true
+        val kind = if (connection != null && connection.queueSize() + frame.length > maxQueue) {
             VolcRealtimeException.Kind.BACKPRESSURE
         } else VolcRealtimeException.Kind.NETWORK
         abort(VolcRealtimeException(kind))

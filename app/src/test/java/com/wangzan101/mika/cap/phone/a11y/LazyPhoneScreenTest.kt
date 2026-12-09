@@ -156,4 +156,44 @@ class LazyPhoneScreenTest {
         assertEquals(1, builds)
         assertEquals(listOf("bulkCalendarInsert"), calls)
     }
+
+    @Test fun sharedDisplayAllowsSnapshotAndTapToAttachLazily() = runTest {
+        val calls = mutableListOf<String>()
+        val sharedSnapshot = com.wangzan101.mika.core.screen.uistate.ScreenSnapshot(
+            snapshotId = "s-shared",
+            packageName = "com.taobao.taobao",
+            elements = emptyList(),
+            width = 1080,
+            height = 2400,
+            hasWindow = true,
+        )
+        val inner = Proxy.newProxyInstance(ScreenPort::class.java.classLoader, arrayOf(ScreenPort::class.java)) { _, method, _ ->
+            calls += method.name
+            when (method.name) {
+                "snapshot" -> sharedSnapshot
+                "tapXY" -> ActionResult.Ok()
+                else -> null
+            }
+        } as ScreenPort
+        var builds = 0
+        var sharedExists = false
+        val lazy = LazyPhoneScreen(1080, 2400, listApps = { emptyList() }, hasSharedDisplay = { sharedExists }) {
+            builds++
+            inner
+        }
+
+        // 共享屏尚未建好时：仍保持原有懒行为，不建屏、返回空屏/no_app_open
+        assertFalse(lazy.snapshot().hasWindow)
+        assertEquals(ActionResult.Failed("no_app_open"), lazy.tapXY(10, 20))
+        assertEquals(0, builds)
+
+        // 共享屏已存在时：首调 snapshot/tapXY 自动接入共享屏，不要求先调 openApp
+        sharedExists = true
+        val snap = lazy.snapshot()
+        assertTrue(snap.hasWindow)
+        assertEquals("com.taobao.taobao", snap.packageName)
+        assertEquals(ActionResult.Ok(), lazy.tapXY(10, 20))
+        assertEquals(1, builds)
+        assertEquals(listOf("snapshot", "tapXY"), calls)
+    }
 }

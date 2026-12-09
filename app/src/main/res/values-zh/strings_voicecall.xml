@@ -69,4 +69,5 @@
     <string name="voicecall_settings">通话设置</string>
     <string name="voicecall_bar">通话中 · 回到通话</string>
     <string name="voicecall_last_call">上次通话 · %1$s</string>
+    <string name="voicecall_drawer_toggle">对话与任务</string>
 </resources>

@@ -96,7 +96,10 @@ internal object OpenAiCallProtocol {
             }
             val tools = buildList<JsonElement> {
                 if (config.enablePhoneDtmf) addAll(VolcRealtimeProtocol.phoneCallTools(config.languageTag))
-                if (config.agentTools) addAll(DeskTools.specs(DeskToolSet.User))
+                if (config.agentTools) {
+                    addAll(DeskTools.specs(DeskToolSet.User))
+                    if (config.screenVisionTool) add(DeskTools.screenSpec())
+                }
             }
             if (tools.isNotEmpty()) put("tools", JsonArray(tools))
         }
@@ -104,9 +107,20 @@ internal object OpenAiCallProtocol {
 
     /** In-app call makes the model the front desk, so the spoken desk prompt leads the instructions. */
     private fun instructions(config: VolcRealtimeConfig): String = if (config.agentTools) {
-        listOf(DeskPrompt.user(spoken = true, persona = config.deskPersona, toolIndex = DeskToolIndex.text), config.systemPrompt)
-            .filter { it.isNotBlank() }.joinToString("\n\n")
+        listOf(
+            DeskPrompt.user(spoken = true, persona = config.deskPersona, toolIndex = DeskToolIndex.text),
+            if (config.screenVisionTool) SCREEN_VISION_INSTRUCTIONS else "",
+            config.systemPrompt,
+        ).filter { it.isNotBlank() }.joinToString("\n\n")
     } else config.systemPrompt
+
+    private const val SCREEN_VISION_INSTRUCTIONS =
+        "During this voice call, app operations stay open on a persistent virtual screen that both you and the user can keep using. " +
+            "Decide on every turn whether you need to see the current virtual screen: whenever the user asks what is on the page, " +
+            "asks about items, prices, text, layout, task progress on screen, or follows up after scrolling or touching the virtual screen, " +
+            "call get_current_screen first instead of guessing or relying on an older page. Never call get_current_screen for unrelated small talk. " +
+            "If it reports no_screen_open, no app is open on the virtual screen yet — use dispatch_task if the user wants you to open one. " +
+            "If it reports screen_restricted, tell the user plainly that the current page is protected by privacy settings and cannot be viewed."
 
     fun errorKind(error: JsonObject?): VolcRealtimeException.Kind = when (error?.string("code")) {
         "invalid_api_key", "insufficient_permissions" -> VolcRealtimeException.Kind.AUTH
@@ -157,6 +171,55 @@ internal object OpenAiCallProtocol {
             put("output", result.toString())
         }
     }.toString()
+
+    /**
+     * OpenAI GA Realtime 视觉帧：图片只能经 `role: "user"` 的 `conversation.item.create` 发送，
+     * 携带 `input_image`（Base64 Data URI）和短说明，并指定短 `itemId` 以便下次更新前用 [deleteItem] 精确删除。
+     */
+    fun userImageItem(itemId: String, text: String, jpegBase64: String) = buildJsonObject {
+        put("type", "conversation.item.create")
+        putJsonObject("item") {
+            put("id", itemId)
+            put("type", "message")
+            put("role", "user")
+            put("content", JsonArray(buildList {
+                if (text.isNotBlank()) add(buildJsonObject {
+                    put("type", "input_text")
+                    put("text", text)
+                })
+                add(buildJsonObject {
+                    put("type", "input_image")
+                    put("image_url", "data:image/jpeg;base64,$jpegBase64")
+                })
+            }))
+        }
+    }.toString()
+
+    /** 从当前 OpenAI 会话上下文删除指定条目（发新截图前删旧图、或画面变更时清旧图防幻觉）。 */
+    fun deleteItem(itemId: String) = buildJsonObject {
+        put("type", "conversation.item.delete")
+        put("item_id", itemId)
+    }.toString()
+
+    /**
+     * 判断 OpenAI 兼容端点是否拒收了 `input_image` 条目：此类错误不致命，应在本会话内熔断降级为纯文本摘要，
+     * 绝不把整通通话断开。认证与限流错误仍按致命错误处理。
+     */
+    fun isImageUnsupportedError(error: JsonObject?, pendingImageItemId: String?): Boolean {
+        if (error == null) return false
+        val code = error.string("code")?.lowercase().orEmpty()
+        if (code in setOf("invalid_api_key", "insufficient_permissions", "rate_limit_exceeded", "insufficient_quota")) return false
+        val msg = error.string("message")?.lowercase().orEmpty()
+        val param = error.string("param")?.lowercase().orEmpty()
+        if ("input_image" in msg || "image_url" in msg || "input_image" in param || "image_url" in param) return true
+        if (pendingImageItemId != null) {
+            if (pendingImageItemId.lowercase() in msg) return true
+            if ("image" in msg || "modality" in msg || "content_type" in code || "unsupported" in code ||
+                ("content" in param && ("invalid" in code || "unsupported" in msg || "not supported" in msg))
+            ) return true
+        }
+        return false
+    }
 }
 
 /** Stateful linear interpolation, three output samples per two input samples. */

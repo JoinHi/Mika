@@ -1,16 +1,34 @@
 package com.wangzan101.mika.voicecall.ui
 
 import com.wangzan101.mika.core.frontdesk.DeskTaskPhase
+import com.wangzan101.mika.core.frontdesk.DeskTaskView
+import com.wangzan101.mika.core.run.ManualControl
 import android.text.format.DateFormat
 import android.view.View
 import android.view.ViewParent
 import android.view.Window
 import android.view.WindowManager
+import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.delay
-import com.wangzan101.mika.capsule.sameFrame
-import com.wangzan101.mika.capsule.previewFrames
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.Dp
+import com.wangzan101.mika.cap.phone.display.PipInput
+import com.wangzan101.mika.chat.ui.DeskNeedCard
+import com.wangzan101.mika.chat.ui.virtualScreenTouch
+import com.wangzan101.mika.task.StageHandle
+import com.wangzan101.mika.task.StageKind
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.ContentScale
@@ -139,8 +157,17 @@ fun VoiceCallPage(
         val speakerLevel by session.speakerLevel.collectAsState()
         val busy by call.busy.collectAsState()
         val items by call.feed.items.collectAsState()
-        val screens by call.screens.collectAsState()
+        val deskTasks by call.deskTasks.collectAsState()
         val device by call.audioRoute.route.collectAsState()
+        val emptyKind = remember { MutableStateFlow<StageKind?>(null) }
+        val emptyRunning = remember { MutableStateFlow(false) }
+        val stageKind by (call.stage?.activeKind ?: emptyKind).collectAsState()
+        val runningOnStage by (call.stage?.runningOnStage ?: emptyRunning).collectAsState()
+        val stageActive = call.stage != null && stageKind != null && state !is VoiceCallState.Ended
+        var drawerOpen by remember(call.callId) { mutableStateOf(false) }
+        LaunchedEffect(stageActive) { if (!stageActive) drawerOpen = false }
+        val pendingNeeds = remember(deskTasks) { deskTasks.filter { it.need != null } }
+        val hasNeed = pendingNeeds.isNotEmpty()
         val clock = rememberCallClock(state)
         val startedAt = rememberStartedAt(state)
         val active = state is VoiceCallState.Active
@@ -158,42 +185,51 @@ fun VoiceCallPage(
         }
         val c = MikaTheme.colors
         val ballColors = ballColors(c, failed = state is VoiceCallState.Failed)
-        CallPage(
-            onCollapse = onCollapse,
-            header = {
-                VoiceCallBall(shape, level, Modifier.size(34.dp), dotCount = 110, dotRadius = 0.055f, near = ballColors.first, far = ballColors.second)
-            },
-            status = statusLine(state, turn, muted, busy),
-            statusColor = when (state) {
-                is VoiceCallState.Active -> c.ok
-                is VoiceCallState.Failed -> c.bad
-                else -> c.ink3
-            },
-        ) {
-            WatchedScreen(call, items, screens)
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                CallFeed(
-                    items = items,
-                    startedAt = startedAt,
-                    failedText = (state as? VoiceCallState.Failed)?.let { voiceCallStatusText(it) },
-                    endedText = (state as? VoiceCallState.Ended)?.let { stringResource(R.string.voicecall_ended_after, voiceCallStatusText(it), clock) },
-                    onRetry = session::retry,
-                    screens = screens,
-                    onOpenTask = onOpenTask,
-                    onWatch = { call.watching = it },
-                    lastCall = last?.let { stringResource(R.string.voicecall_last_call, callTime(context, it.startMs)) to { onOpenRecord(it.id) } },
-                )
-                // 还没人开口:中间放一颗大球,别让页面空着
-                if (items.isEmpty() && state !is VoiceCallState.Failed && state !is VoiceCallState.Ended) {
-                    VoiceCallBall(
-                        shape, level, Modifier.align(Alignment.Center).size(200.dp).testTag("voicecall-ball-${shape.name}"),
-                        near = ballColors.first, far = ballColors.second,
+        val baseStatus = statusLine(state, turn, muted, busy)
+        val stageStatus = stagePillText(baseStatus, deskTasks, hasNeed, runningOnStage)
+        val statusColor = when {
+            state is VoiceCallState.Failed -> c.bad
+            hasNeed -> c.warn
+            state is VoiceCallState.Active -> c.ok
+            else -> c.ink3
+        }
+        if (stageActive) {
+            StageCallPage(
+                onCollapse = onCollapse,
+                ballShape = shape,
+                ballLevel = level,
+                ballColors = ballColors,
+                pillText = stageStatus,
+                statusColor = statusColor,
+                hasNeed = hasNeed,
+                drawerOpen = drawerOpen,
+                onToggleDrawer = { drawerOpen = !drawerOpen },
+            ) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    VoiceCallStageView(
+                        stage = call.stage!!,
+                        hasNeed = hasNeed,
+                        modifier = Modifier.fillMaxSize(),
                     )
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = drawerOpen,
+                        enter = fadeIn(),
+                        exit = fadeOut(),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        StageFeedDrawer(
+                            items = items,
+                            startedAt = startedAt,
+                            failedText = (state as? VoiceCallState.Failed)?.let { voiceCallStatusText(it) },
+                            endedText = null,
+                            onRetry = session::retry,
+                            onOpenTask = onOpenTask,
+                            lastCall = last?.let { stringResource(R.string.voicecall_last_call, callTime(context, it.startMs)) to { onOpenRecord(it.id) } },
+                            onClose = { drawerOpen = false },
+                        )
+                    }
                 }
-            }
-            if (state is VoiceCallState.Ended) {
-                PillButton(stringResource(R.string.voicecall_back_to_chat), Modifier.navigationBarsPadding().padding(16.dp).testTag("voicecall-back"), onCollapse)
-            } else {
+                InCallNeedOverlay(pendingNeeds, call.needHost)
                 CallDock(
                     active = active,
                     muted = muted,
@@ -206,6 +242,53 @@ fun VoiceCallPage(
                     onSend = session::sendUserText,
                     onHangup = session::hangup,
                 )
+            }
+        } else {
+            CallPage(
+                onCollapse = onCollapse,
+                header = {
+                    VoiceCallBall(shape, level, Modifier.size(34.dp), dotCount = 110, dotRadius = 0.055f, near = ballColors.first, far = ballColors.second)
+                },
+                status = baseStatus,
+                statusColor = statusColor,
+            ) {
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    CallFeed(
+                        items = items,
+                        startedAt = startedAt,
+                        failedText = (state as? VoiceCallState.Failed)?.let { voiceCallStatusText(it) },
+                        endedText = (state as? VoiceCallState.Ended)?.let { stringResource(R.string.voicecall_ended_after, voiceCallStatusText(it), clock) },
+                        onRetry = session::retry,
+                        onOpenTask = onOpenTask,
+                        lastCall = last?.let { stringResource(R.string.voicecall_last_call, callTime(context, it.startMs)) to { onOpenRecord(it.id) } },
+                    )
+                    // 还没人开口:中间放一颗大球,别让页面空着
+                    if (items.isEmpty() && state !is VoiceCallState.Failed && state !is VoiceCallState.Ended) {
+                        VoiceCallBall(
+                            shape, level, Modifier.align(Alignment.Center).size(200.dp).testTag("voicecall-ball-${shape.name}"),
+                            near = ballColors.first, far = ballColors.second,
+                        )
+                    }
+                }
+                if (state !is VoiceCallState.Ended) {
+                    InCallNeedOverlay(pendingNeeds, call.needHost)
+                }
+                if (state is VoiceCallState.Ended) {
+                    PillButton(stringResource(R.string.voicecall_back_to_chat), Modifier.navigationBarsPadding().padding(16.dp).testTag("voicecall-back"), onCollapse)
+                } else {
+                    CallDock(
+                        active = active,
+                        muted = muted,
+                        speakerOn = device == RouteDevice.Speaker,
+                        level = level,
+                        mikaSpeaking = turn == VoiceCallTurn.Speaking,
+                        clock = clock,
+                        onMute = { session.setMuted(!muted) },
+                        onSpeaker = { call.audioRoute.setSpeakerRequested(device != RouteDevice.Speaker) },
+                        onSend = session::sendUserText,
+                        onHangup = session::hangup,
+                    )
+                }
             }
         }
     }
@@ -348,9 +431,7 @@ private fun CallFeed(
     failedText: String?,
     endedText: String?,
     onRetry: () -> Unit,
-    screens: Set<String> = emptySet(),
     onOpenTask: (VoiceCallFeedItem.Task) -> Unit = {},
-    onWatch: (String) -> Unit = {},
     /** 页顶那行「上次通话 · 9:20 ›」的字和点了做什么;这个对话没打过别的通话为 null。 */
     lastCall: Pair<String, () -> Unit>? = null,
 ) {
@@ -377,7 +458,7 @@ private fun CallFeed(
             items(items, key = { it.id }) { item ->
                 when (item) {
                     is VoiceCallFeedItem.Said -> SaidBubble(item, bubbleMax)
-                    is VoiceCallFeedItem.Task -> TaskCard(item, hasScreen = item.running && item.taskId in screens, onOpen = { onOpenTask(item) }, onWatch = { onWatch(item.taskId) })
+                    is VoiceCallFeedItem.Task -> TaskCard(item, onOpen = { onOpenTask(item) })
                 }
             }
             if (failedText != null) item("failed") { FailedCard(failedText, onRetry) }
@@ -440,10 +521,10 @@ private fun SaidBubble(item: VoiceCallFeedItem.Said, max: androidx.compose.ui.un
 /**
  * 前台派出的一件任务:标题和此刻的阶段,前面的步骤都打勾,最后一步在办时转圈、办完时打勾。
  * 步骤多了只露最新 [VISIBLE_STEPS] 条,更早的在卡片里往上滑看,有新进展自动滚回最底。
- * 点一下进这件任务的「运行过程」(通话收成小球接着通);在办而且有画面时多一个「看画面」,点了画面出现在通话页上。
+ * 点一下进这件任务的「运行过程」(通话收成小球接着通);画面统一由通话页常驻舞台承载,卡片不再单放「看画面」。
  */
 @Composable
-private fun TaskCard(item: VoiceCallFeedItem.Task, hasScreen: Boolean, onOpen: () -> Unit, onWatch: () -> Unit) {
+private fun TaskCard(item: VoiceCallFeedItem.Task, onOpen: () -> Unit) {
     val c = MikaTheme.colors
     Column(
         Modifier.fillMaxWidth().clip(MikaShapes.Card)
@@ -461,17 +542,6 @@ private fun TaskCard(item: VoiceCallFeedItem.Task, hasScreen: Boolean, onOpen: (
                     stringResource(phaseText(item.phase)), style = MikaType.Label, color = c.ink2,
                     modifier = Modifier.padding(start = 8.dp),
                 )
-            }
-            if (hasScreen) {
-                Row(
-                    Modifier.padding(start = 8.dp).clip(MikaShapes.Chip).background(c.accent.copy(alpha = 0.12f), MikaShapes.Chip)
-                        .clickable(role = Role.Button, onClick = onWatch)
-                        .padding(horizontal = 8.dp, vertical = 3.dp).testTag("voicecall-task-screen"),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(MikaIcons.Screens, null, Modifier.size(13.dp), tint = c.accent)
-                    Text(stringResource(R.string.voicecall_task_screen), Modifier.padding(start = 4.dp), style = MikaType.Hint, color = c.accent)
-                }
             }
             Icon(MikaIcons.Chevron, null, Modifier.padding(start = 6.dp).size(14.dp), tint = c.ink3)
         }
@@ -789,63 +859,368 @@ private const val VISIBLE_STEPS = 2
 /** 还没量出最新几步多高时,步骤窗口先按这个高度。 */
 private val STEPS_WINDOW_FALLBACK = 64.dp
 
-/** 看着的那件任务没画面了(办完、屏释放),面板停在最后一帧这么久再收起。 */
-private const val SCREEN_LINGER_MS = 2_000L
-
-/**
- * 通话页上方的虚拟屏面板:用户在任务卡上点了「看画面」才出现,只看不点;
- * 标题是那件任务,× 关掉。那件任务没画面了,停在最后一帧 [SCREEN_LINGER_MS] 后自己收起。
- */
-@Composable
-private fun WatchedScreen(call: VoiceCallHolder, items: List<VoiceCallFeedItem>, screens: Set<String>) {
-    val watching = call.watching ?: return
-    val source = remember(watching) { call.frames(watching) }
-    val live = watching in screens && source != null
-    LaunchedEffect(watching, live) {
-        if (!live) {
-            if (source != null) delay(SCREEN_LINGER_MS)
-            if (call.watching == watching) call.watching = null
+/** 舞台顶栏灵动胶囊文案：优先显示待处理提示与正在执行的任务步骤，其余显示通话状态。 */
+private fun stagePillText(
+    baseStatus: String,
+    tasks: List<DeskTaskView>,
+    hasNeed: Boolean,
+    runningOnStage: Boolean,
+): String {
+    if (hasNeed) {
+        val need = tasks.firstOrNull { it.need != null }
+        if (need != null) return "${need.title} · ${need.line ?: baseStatus}"
+    }
+    if (runningOnStage) {
+        val active = tasks.lastOrNull { it.state == DeskTaskPhase.Running || it.state == DeskTaskPhase.Queued }
+        if (active != null) {
+            val step = active.line?.takeIf { it.isNotBlank() }
+            return if (step != null) "${active.title} · $step" else active.title
         }
     }
-    if (source == null) return
+    return baseStatus
+}
+
+/**
+ * 舞台模式页面骨架（参考 live_speech 灵动胶囊顶栏）：
+ * 左侧收起按钮，中央自适应灵动胶囊（点击展开/收起对话与任务抽屉），右侧快捷对话抽屉按钮。
+ */
+@Composable
+private fun StageCallPage(
+    onCollapse: () -> Unit,
+    ballShape: VoiceCallShape,
+    ballLevel: Float,
+    ballColors: Pair<Color, Color>,
+    pillText: String,
+    statusColor: Color,
+    hasNeed: Boolean,
+    drawerOpen: Boolean,
+    onToggleDrawer: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val c = MikaTheme.colors
-    val title = items.filterIsInstance<VoiceCallFeedItem.Task>().firstOrNull { it.taskId == watching }?.title.orEmpty()
-    val frames = remember(source) { source.filterNotNull().previewFrames(same = ::sameFrame) }
-    val frame by frames.collectAsState(initial = null)
-    Column(
-        Modifier.fillMaxWidth().padding(start = MikaSpace.Page, end = MikaSpace.Page, top = MikaSpace.S8)
-            .clip(MikaShapes.Card).background(c.surface, MikaShapes.Card).border(1.dp, c.hair, MikaShapes.Card)
-            .testTag("voicecall-screen-panel"),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(MikaIcons.Screens, null, Modifier.size(14.dp), tint = c.accent)
-            Text(
-                title, Modifier.weight(1f).padding(start = 6.dp), style = MikaType.Label, color = c.ink,
-                maxLines = 1, overflow = TextOverflow.Ellipsis,
-            )
+    Column(Modifier.fillMaxSize().background(c.bg)) {
+        Row(
+            Modifier.fillMaxWidth().statusBarsPadding().height(MikaSize.TopBar).padding(horizontal = MikaSpace.S8),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             Box(
                 Modifier.size(MikaSize.IconButton).clip(CircleShape)
-                    .clickable(onClickLabel = stringResource(R.string.voicecall_screen_close)) { call.watching = null }
-                    .testTag("voicecall-screen-close"),
+                    .clickable(onClickLabel = stringResource(R.string.voicecall_collapse), onClick = onCollapse)
+                    .testTag("voicecall-collapse"),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(MikaIcons.Close, stringResource(R.string.voicecall_screen_close), Modifier.size(16.dp), tint = c.ink2)
+                Icon(MikaIcons.Chevron, stringResource(R.string.voicecall_collapse), Modifier.size(MikaSize.Icon).graphicsLayer { rotationZ = 90f }, tint = c.ink2)
+            }
+            Box(Modifier.weight(1f).padding(horizontal = MikaSpace.S4), contentAlignment = Alignment.Center) {
+                Row(
+                    Modifier
+                        .clip(CircleShape)
+                        .background(if (hasNeed) c.warnSoft else c.surface, CircleShape)
+                        .border(1.dp, if (hasNeed) c.warnSolid.copy(alpha = 0.55f) else c.hair, CircleShape)
+                        .clickable(role = Role.Button, onClickLabel = stringResource(R.string.voicecall_drawer_toggle), onClick = onToggleDrawer)
+                        .padding(start = 6.dp, end = 12.dp, top = 5.dp, bottom = 5.dp)
+                        .testTag("voicecall-stage-pill"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    VoiceCallBall(ballShape, ballLevel, Modifier.size(24.dp), dotCount = 80, dotRadius = 0.06f, near = ballColors.first, far = ballColors.second)
+                    Box(Modifier.size(7.dp).background(statusColor, CircleShape))
+                    Text(
+                        pillText,
+                        Modifier.weight(1f, fill = false),
+                        style = MikaType.Caption,
+                        color = if (hasNeed) c.warn else c.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Box(
+                Modifier.size(MikaSize.IconButton).clip(CircleShape)
+                    .background(if (drawerOpen) c.accent.copy(alpha = 0.14f) else Color.Transparent, CircleShape)
+                    .clickable(onClickLabel = stringResource(R.string.voicecall_drawer_toggle), onClick = onToggleDrawer)
+                    .testTag("voicecall-drawer-toggle"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(MikaIcons.Message, stringResource(R.string.voicecall_drawer_toggle), Modifier.size(MikaSize.Icon), tint = if (drawerOpen) c.accent else c.ink2)
             }
         }
-        Box(
-            Modifier.fillMaxWidth().height(SCREEN_PANEL_HEIGHT).padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-                .clip(MikaShapes.Tile).background(c.fill),
-            contentAlignment = Alignment.Center,
-        ) {
-            val bmp = frame
-            if (bmp == null) {
-                CircularProgressIndicator(Modifier.size(20.dp), color = c.accent, strokeWidth = 2.dp)
-            } else {
-                Image(bmp.asImageBitmap(), title, Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
+        Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) { content() }
+    }
+}
+
+/** 按原长宽比等比适配舞台画布，不裁切底部与左右边。 */
+private fun fitStageSize(frameW: Int, frameH: Int, maxW: Dp, maxH: Dp): Pair<Dp, Dp> {
+    if (frameW <= 0 || frameH <= 0 || maxW <= 0.dp || maxH <= 0.dp) return maxW to maxH
+    val aspect = frameW.toFloat() / frameH.toFloat()
+    val byHeightW = maxH * aspect
+    return if (byHeightW <= maxW) byHeightW to maxH else maxW to (maxW / aspect)
+}
+
+/**
+ * 通话页中央全幅常驻虚拟屏舞台（复用 [virtualScreenTouch] 与 [PipInput]）：
+ * - 任务运行中：首次点画面自动申请接管并暂停任务，浮出「继续 Mika」按钮交回控制权；
+ * - 任务结束后（空闲态）：常驻屏继续停留，直接可点可滑无需先按接管；
+ * - 右下浮出精简控制丸（返回、静音/恢复声音、接管中「继续 Mika」）。
+ */
+@Composable
+private fun VoiceCallStageView(
+    stage: StageHandle,
+    hasNeed: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val c = MikaTheme.colors
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val frame by stage.frame.collectAsState()
+    val pipInput by stage.pipInput.collectAsState()
+    val runningOnStage by stage.runningOnStage.collectAsState()
+    val soundOn by stage.soundOn.collectAsState()
+    val emptyControl = remember { MutableStateFlow(ManualControl.State.Automatic) }
+    val controlState by (pipInput?.controlState ?: emptyControl).collectAsState()
+    val isManual = controlState == ManualControl.State.Manual
+    val isRequesting = controlState == ManualControl.State.Requesting
+
+    var activeSession by remember(pipInput) { mutableStateOf<ManualControl.Session?>(null) }
+    var handingBack by remember(pipInput) { mutableStateOf(false) }
+
+    fun requestTakeOver(input: PipInput) {
+        if (activeSession != null || isRequesting || handingBack) return
+        val session = ManualControl.Session()
+        activeSession = session
+        scope.launch {
+            val ok = try {
+                input.beginControl(session)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                false
+            }
+            if (!ok && activeSession === session) {
+                activeSession = null
+                input.releaseControl(session)
+                Toast.makeText(context, R.string.screen_control_failed, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun handBack(input: PipInput) {
+        if (handingBack) return
+        handingBack = true
+        activeSession = null
+        val job = input.endControl()
+        scope.launch {
+            try {
+                job.await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.screen_control_failed, Toast.LENGTH_SHORT).show()
+            } finally {
+                handingBack = false
+            }
+        }
+    }
+
+    // 全幅舞台可见期间升至 720p@30fps 清晰流畅预览，离开或收起通话页时回落省电档
+    DisposableEffect(pipInput) {
+        val input = pipInput
+        input?.onInteractiveChanged(true)
+        onDispose { input?.onInteractiveChanged(false) }
+    }
+    DisposableEffect(pipInput, runningOnStage) {
+        onDispose {
+            val session = activeSession
+            if (runningOnStage && session != null) {
+                activeSession = null
+                pipInput?.releaseControl(session)
+            }
+        }
+    }
+
+    BoxWithConstraints(
+        modifier.padding(horizontal = MikaSpace.S8, vertical = 4.dp).testTag("voicecall-stage"),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bmp = frame?.takeUnless { it.isRecycled }
+        if (bmp == null) {
+            CircularProgressIndicator(Modifier.size(24.dp), color = c.accent, strokeWidth = 2.dp)
+        } else {
+            val (fitW, fitH) = fitStageSize(bmp.width, bmp.height, maxWidth, maxHeight)
+            val shape = RoundedCornerShape(18.dp)
+            val borderColor = when {
+                hasNeed -> c.warnSolid
+                runningOnStage && isManual -> c.accent.copy(alpha = 0.65f)
+                else -> c.hair
+            }
+            val borderWidth = if (hasNeed || (runningOnStage && isManual)) 1.6.dp else 1.dp
+            val touchModifier = when {
+                pipInput != null && isManual -> Modifier.virtualScreenTouch(pipInput!!)
+                pipInput != null && runningOnStage && !isRequesting -> Modifier.pointerInput(pipInput) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        down.consume()
+                        requestTakeOver(pipInput!!)
+                    }
+                }
+                else -> Modifier
+            }
+            Box(
+                Modifier.size(fitW, fitH)
+                    .clip(shape)
+                    .background(c.surface, shape)
+                    .border(borderWidth, borderColor, shape)
+                    .clipToBounds()
+                    .testTag("voicecall-stage-viewport")
+                    .then(touchModifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                Image(
+                    imageBitmap,
+                    stringResource(R.string.pip_screen),
+                    Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit,
+                )
+                if (runningOnStage && isRequesting) {
+                    Text(
+                        stringResource(R.string.screen_control_wait),
+                        Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
+                            .background(c.surface.copy(alpha = 0.9f), CircleShape)
+                            .border(0.5.dp, c.hair, CircleShape)
+                            .padding(horizontal = 12.dp, vertical = 5.dp),
+                        style = MikaType.Caption,
+                        color = c.ink,
+                    )
+                }
+                Row(
+                    Modifier.align(Alignment.BottomEnd).padding(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (runningOnStage && isManual && pipInput != null) {
+                        Row(
+                            Modifier.clip(CircleShape)
+                                .background(c.accent, CircleShape)
+                                .clickable(enabled = !handingBack, role = Role.Button) { handBack(pipInput!!) }
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("voicecall-stage-resume"),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(stringResource(R.string.screen_control_resume), style = MikaType.Caption, color = c.onAccent)
+                        }
+                    }
+                    if (pipInput != null) {
+                        Box(
+                            Modifier.size(34.dp).clip(CircleShape)
+                                .background(c.surface.copy(alpha = 0.88f), CircleShape)
+                                .border(0.5.dp, c.hair, CircleShape)
+                                .clickable(role = Role.Button, onClickLabel = stringResource(R.string.pip_back)) {
+                                    val input = pipInput ?: return@clickable
+                                    if (isManual) scope.launch { input.back(input.controlVersion) }
+                                    else if (runningOnStage) requestTakeOver(input)
+                                }
+                                .testTag("voicecall-stage-back"),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(MikaIcons.Back, stringResource(R.string.pip_back), Modifier.size(16.dp), tint = c.ink)
+                        }
+                    }
+                    Box(
+                        Modifier.size(34.dp).clip(CircleShape)
+                            .background(c.surface.copy(alpha = 0.88f), CircleShape)
+                            .border(0.5.dp, c.hair, CircleShape)
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = stringResource(if (soundOn) R.string.pip_mute else R.string.pip_unmute),
+                                onClick = stage::toggleSound,
+                            )
+                            .testTag("voicecall-stage-sound"),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            if (soundOn) MikaIcons.Sound else MikaIcons.Mute,
+                            stringResource(if (soundOn) R.string.pip_mute else R.string.pip_unmute),
+                            Modifier.size(16.dp),
+                            tint = if (soundOn) c.accent else c.ink2,
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-/** 通话页上虚拟屏面板里画面的高度。 */
-private val SCREEN_PANEL_HEIGHT = 260.dp
+/** 舞台模式下的对话与任务抽屉：直接复用现有 [CallFeed]，不重复写气泡与任务卡。 */
+@Composable
+private fun StageFeedDrawer(
+    items: List<VoiceCallFeedItem>,
+    startedAt: Long?,
+    failedText: String?,
+    endedText: String?,
+    onRetry: () -> Unit,
+    onOpenTask: (VoiceCallFeedItem.Task) -> Unit,
+    lastCall: Pair<String, () -> Unit>?,
+    onClose: () -> Unit,
+) {
+    val c = MikaTheme.colors
+    Column(
+        Modifier.fillMaxSize()
+            .background(c.bg.copy(alpha = 0.96f))
+            .testTag("voicecall-drawer"),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = MikaSpace.Page, vertical = MikaSpace.S8),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.voicecall_drawer_toggle), Modifier.weight(1f), style = MikaType.Label, color = c.ink)
+            Box(
+                Modifier.size(MikaSize.IconButton).clip(CircleShape)
+                    .clickable(onClickLabel = stringResource(R.string.voicecall_screen_close), onClick = onClose)
+                    .testTag("voicecall-drawer-close"),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(MikaIcons.Close, stringResource(R.string.voicecall_screen_close), Modifier.size(16.dp), tint = c.ink2)
+            }
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.hair))
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            CallFeed(
+                items = items,
+                startedAt = startedAt,
+                failedText = failedText,
+                endedText = endedText,
+                onRetry = onRetry,
+                onOpenTask = onOpenTask,
+                lastCall = lastCall,
+            )
+        }
+    }
+}
+
+/** 通话页内确认/接管/提问浮层：直接复用聊天页的 [DeskNeedCard]，全程不离开通话页。 */
+@Composable
+private fun InCallNeedOverlay(pending: List<DeskTaskView>, host: VoiceCallNeedHost?) {
+    if (pending.isEmpty() || host == null) return
+    Column(
+        Modifier.fillMaxWidth()
+            .heightIn(max = 260.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = MikaSpace.S12, vertical = 4.dp)
+            .testTag("voicecall-need-overlay"),
+        verticalArrangement = Arrangement.spacedBy(MikaSpace.S8),
+    ) {
+        for (view in pending) {
+            DeskNeedCard(
+                view = view,
+                key = "voicecall-need-${view.taskId}",
+                runState = remember(view.taskId) { host.runState(view.taskId) },
+                runStage = remember(view.taskId) { host.runStage(view.taskId) },
+                appLabel = host.appLabel,
+                needOps = remember(view.taskId) { host.needOps(view.taskId) },
+                onAnswer = { host.onAnswer(view.taskId, it) },
+                onCancel = { host.onCancel(view.taskId) },
+            )
+        }
+    }
+}

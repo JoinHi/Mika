@@ -46,20 +46,44 @@ internal fun LazyListScope.deskNeedRows(
  */
 @Composable
 private fun DeskNeedCard(view: DeskTaskView, key: String, onAnswer: (String) -> Unit, onCancel: () -> Unit, vm: ChatViewModel) {
+    DeskNeedCard(
+        view = view,
+        key = key,
+        runState = remember(view.taskId) { vm.runState(view.taskId) },
+        runStage = remember(view.taskId) { vm.runStage(view.taskId) },
+        appLabel = vm.appLabel,
+        needOps = remember(view.taskId) { vm.deskNeedOps(view.taskId) },
+        onAnswer = onAnswer,
+        onCancel = onCancel,
+    )
+}
+
+/** 可复用的前台等待处理卡片（聊天页与语音通话页共用同一套确认/接管/提问卡片）。 */
+@Composable
+internal fun DeskNeedCard(
+    view: DeskTaskView,
+    key: String,
+    runState: kotlinx.coroutines.flow.StateFlow<TaskState>?,
+    runStage: kotlinx.coroutines.flow.StateFlow<Takeover.Stage>?,
+    appLabel: (String) -> String,
+    needOps: NeedOps,
+    onAnswer: (String) -> Unit,
+    onCancel: () -> Unit,
+) {
     val need = view.need ?: return
     if (need.action != null) {
         val idle = remember { MutableStateFlow<TaskState>(TaskState.Idle) }
         val none = remember { MutableStateFlow(Takeover.Stage.None) }
-        val state by remember(view.taskId) { vm.runState(view.taskId) ?: idle }.collectAsState()
-        val stage by remember(view.taskId) { vm.runStage(view.taskId) ?: none }.collectAsState()
-        val status = ChatReduce.needStatus(state, vm.appLabel)
+        val state by (runState ?: idle).collectAsState()
+        val stage by (runStage ?: none).collectAsState()
+        val status = ChatReduce.needStatus(state, appLabel)
         if (status != null) {
             val heading = when (status) {
                 is ExchangeStatus.NeedsConfirmation -> null
                 is ExchangeStatus.NeedsTakeover -> stringResource(R.string.desk_need_takeover, view.title)
                 else -> stringResource(R.string.desk_need_handle, view.title)
             }
-            Box(Modifier.testTag(key)) { NeedStatusCard(status, stage, vm.deskNeedOps(view.taskId), heading) }
+            Box(Modifier.testTag(key)) { NeedStatusCard(status, stage, needOps, heading) }
             return
         }
     }

@@ -22,6 +22,8 @@ data class VolcRealtimeConfig(
     val enablePhoneDtmf: Boolean = false,
     /** 应用内语音通话:模型当前台,带前台的用户工具(派单、补充、回答、取消),[systemPrompt] 只放开场时的任务板。 */
     val agentTools: Boolean = false,
+    /** OpenAI Realtime 应用内通话挂载只读看屏工具（get_current_screen + input_image），默认关闭以保持其余入口不变。 */
+    val screenVisionTool: Boolean = false,
     val protocol: CallVoiceProtocol = CallVoiceProtocol.VOLC_DUPLEX,
     /** [agentTools] 时前台说明用的人格(称呼和人格层),和聊天里的前台同一套。 */
     val deskPersona: DeskPersona = DeskPersona(),
@@ -57,6 +59,8 @@ internal object VolcRealtimeProtocol {
     const val OPENAI_MAX_OUTPUT_BYTES = OUTPUT_RATE * 2 * 300
     // OpenAI-protocol servers generate audio faster than real time (LocalAI: whole reply at once), so a reply piles up ahead of playback.
     const val OPENAI_MAX_PENDING_BYTES = OPENAI_MAX_OUTPUT_BYTES
+    /** OpenAI 发图帧（Base64 JPEG 约 40–120 KB）需高于豆包 32 KB 的发送队列上限，避免触发 BACKPRESSURE 断连。 */
+    const val OPENAI_MAX_SEND_QUEUE_BYTES = 1024 * 1024
 
     const val SESSION_CREATED = "session.created"
     const val SESSION_UPDATED = "session.updated"
@@ -183,6 +187,7 @@ internal object VolcRealtimeProtocol {
 
     /** 前台工具的参数:只能有说明里列出的字段,值都是字符串,必填的都在且不为空。字数上限在执行时管(原话不截,其余截断)。 */
     fun validDeskArguments(name: String, arguments: JsonObject): Boolean {
+        if (name == DeskTools.GET_CURRENT_SCREEN) return arguments.isEmpty()
         val parameters = (DeskTools.specs(DeskToolSet.User) + DeskTools.specs(DeskToolSet.Phone)).firstOrNull { it.string("name") == name }
             ?.get("parameters") as? JsonObject ?: return false
         val properties = (parameters["properties"] as? JsonObject)?.keys ?: return false

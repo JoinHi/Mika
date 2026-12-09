@@ -47,6 +47,7 @@ internal class FakeDeskRealtime : CallRealtimeSession {
     private val incoming = Channel<VolcRealtimeEvent>(Channel.UNLIMITED)
     override val events: Flow<VolcRealtimeEvent> = flow { for (event in incoming) emit(event) }
     val toolResults = mutableListOf<Pair<String, JsonObject>>()
+    val toolImages = mutableListOf<Triple<String, ByteArray?, String>>()
     val notices = mutableListOf<String>()
     val typed = mutableListOf<String>()
     var acceptsTyped = false
@@ -56,6 +57,16 @@ internal class FakeDeskRealtime : CallRealtimeSession {
     override fun sendGreeting(text: String) = true
     override fun setMuted(muted: Boolean) = true
     override fun sendToolResult(callId: String, result: JsonObject): Boolean { toolResults += callId to result; return true }
+    override fun sendToolResultWithImage(
+        callId: String,
+        result: JsonObject,
+        imageJpeg: ByteArray?,
+        imageCaption: String,
+    ): Boolean {
+        toolResults += callId to result
+        toolImages += Triple(callId, imageJpeg, imageCaption)
+        return true
+    }
     /** 为 false 时汇报说没说完由测试用 [endNotice] 决定;默认交出去即算说完。 */
     var endsAtOnce = true
     private val unfinished = ArrayDeque<(Boolean) -> Unit>()

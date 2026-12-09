@@ -69,4 +69,5 @@
     <string name="voicecall_settings">Arama ayarları</string>
     <string name="voicecall_bar">Görüşmede · aramaya dön</string>
     <string name="voicecall_last_call">Son arama · %1$s</string>
+    <string name="voicecall_drawer_toggle">Sohbet ve görevler</string>
 </resources>

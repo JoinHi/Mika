@@ -1,6 +1,8 @@
 package com.wangzan101.mika.voicecall
 
 import android.media.MediaRecorder
+import android.util.Log
+import com.wangzan101.mika.BuildConfig
 import com.wangzan101.mika.calls.CallInputPacer
 import com.wangzan101.mika.calls.CallPlaybackQueue
 import com.wangzan101.mika.calls.CallRealtimeSession
@@ -263,11 +265,14 @@ class VoiceCallSession(
         } catch (cancelled: CancellationException) {
             throw cancelled // 外部取消不是失败,终态由取消方决定
         } catch (failure: VoiceCallFailure) {
+            if (BuildConfig.DEBUG) runCatching { Log.w("MikaRealtime", "VoiceCallFailure error=${failure.error} attempt=$attempt") }
             fail(failure.error, attempt)
         } catch (error: VolcRealtimeException) {
+            if (BuildConfig.DEBUG) runCatching { Log.w("MikaRealtime", "VolcRealtimeException kind=${error.kind} code=${error.code} attempt=$attempt") }
             fail(error.kind.toVoiceCallError(), attempt)
         } catch (error: Exception) {
             currentCoroutineContext().ensureActive()
+            if (BuildConfig.DEBUG) runCatching { Log.w("MikaRealtime", "unexpected VoiceCallSession exception attempt=$attempt", error) }
             fail(VoiceCallError.Provider, attempt)
         } finally {
             audio.onFocusLost = null
@@ -469,6 +474,10 @@ class VoiceCallSession(
      * 不带原话的照样交出去,由前台执行器拒掉(四个工具都要原话)。
      */
     private fun handleFunctionCall(realtime: CallRealtimeSession, event: VolcRealtimeEvent.FunctionCall) {
+        if (event.name == com.wangzan101.mika.core.frontdesk.DeskTools.GET_CURRENT_SCREEN) {
+            onDeskCall(event.callId, event.name, event.arguments)
+            return
+        }
         if (event.name !in VolcRealtimeProtocol.deskToolNames) return
         val words = event.arguments["words"] ?: return onDeskCall(event.callId, event.name, event.arguments)
         val utterance = (words as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()

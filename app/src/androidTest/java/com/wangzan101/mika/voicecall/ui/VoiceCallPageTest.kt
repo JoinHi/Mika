@@ -21,7 +21,13 @@ import com.wangzan101.mika.ChineseUi
 import com.wangzan101.mika.calls.CallRealtimeSession
 import com.wangzan101.mika.calls.VolcRealtimeEvent
 import com.wangzan101.mika.calls.VolcRealtimeException
+import com.wangzan101.mika.cap.phone.display.PipInput
 import com.wangzan101.mika.core.agent.TaskState
+import com.wangzan101.mika.core.frontdesk.DeskTaskView
+import com.wangzan101.mika.core.run.ManualControl
+import com.wangzan101.mika.task.StageHandle
+import com.wangzan101.mika.task.StageKind
+import com.wangzan101.mika.task.StageSnapshot
 import com.wangzan101.mika.ui.theme.MikaTheme
 import com.wangzan101.mika.voicecall.EndReason
 import com.wangzan101.mika.voicecall.VoiceCallAudio
@@ -46,13 +52,16 @@ import com.wangzan101.mika.core.frontdesk.DispatchOutcome
 import com.wangzan101.mika.core.frontdesk.FrontDesk
 import com.wangzan101.mika.core.frontdesk.ReportPolicy
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -222,18 +231,67 @@ class VoiceCallPageTest {
     private fun show(
         call: Call,
         onCollapse: () -> Unit = {},
-        screens: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
-        frames: (String) -> StateFlow<android.graphics.Bitmap?>? = { null },
+        stage: StageHandle? = null,
+        deskTasks: StateFlow<List<DeskTaskView>> = call.desk.active,
+        needHost: VoiceCallNeedHost? = null,
         onOpenTask: (String) -> Unit = {},
         calls: List<com.wangzan101.mika.chat.ConversationCall> = emptyList(),
         onOpenRecord: (String) -> Unit = {},
     ) {
         val audioRoute = VoiceCallAudioRoute(InstrumentationRegistry.getInstrumentation().targetContext)
-        val holder = VoiceCallHolder(call.session, call.busy, audioRoute, call.transcript, call.feed, screens, frames)
+        val holder = VoiceCallHolder(call.session, call.busy, audioRoute, call.transcript, call.feed, stage, deskTasks, needHost)
         compose.setContent {
             StillTheme {
                 VoiceCallPage(holder, onCollapse, { onOpenTask(it.taskId) }, calls, onOpenRecord)
             }
+        }
+    }
+
+    private class FakePipInput(initial: ManualControl.State = ManualControl.State.Manual) : PipInput {
+        override val controlState = MutableStateFlow(initial)
+        override val controlVersion: Long = 1L
+        var endControlCount = 0
+        var backCount = 0
+        override suspend fun beginControl(session: ManualControl.Session): Boolean {
+            controlState.value = ManualControl.State.Manual
+            return true
+        }
+        override fun endControl(): Deferred<Unit> {
+            endControlCount++
+            controlState.value = ManualControl.State.Automatic
+            return CompletableDeferred(Unit)
+        }
+        override fun releaseControl(session: ManualControl.Session) {
+            controlState.value = ManualControl.State.Automatic
+        }
+        override suspend fun tap(version: Long, fx: Float, fy: Float) {}
+        override suspend fun swipe(version: Long, points: List<Pair<Float, Float>>, durationMs: Long) {}
+        override suspend fun back(version: Long) { backCount++ }
+        override suspend fun injectTouch(
+            version: Long, action: Int, downTime: Long, eventTime: Long,
+            pointerIds: IntArray, normXs: FloatArray, normYs: FloatArray,
+        ) = true
+        override suspend fun cancelTouch(version: Long, downTime: Long) {}
+        override fun onInteractiveChanged(interactive: Boolean) {}
+    }
+
+    private class FakeStageHandle : StageHandle {
+        override val conversationId: String = "conv-1"
+        override val activeKind = MutableStateFlow<StageKind?>(null)
+        override val frame = MutableStateFlow<android.graphics.Bitmap?>(null)
+        override val pipInput = MutableStateFlow<PipInput?>(null)
+        override val runningOnStage = MutableStateFlow(false)
+        override val soundOn = MutableStateFlow(false)
+        override val stageChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+        var soundToggles = 0
+        override fun toggleSound() {
+            soundToggles++
+            soundOn.value = !soundOn.value
+        }
+        override suspend fun readSnapshot(tasks: List<DeskTaskView>): StageSnapshot = StageSnapshot.NoScreen
+        override fun close() {
+            activeKind.value = null
+            frame.value = null
         }
     }
 
@@ -342,36 +400,47 @@ class VoiceCallPageTest {
         call.session.end(EndReason.Hangup)
     }
 
-    @Test fun tappingATaskCardOpensItAndViewScreenShowsTheScreenOnTheCallPage() {
+    @Test fun persistentStageReplacesTaskScreenButtonAndSurvivesTaskCompletion() {
         val flow = MutableStateFlow<TaskState>(TaskState.Running(1, "open_app", narration = "正在打开设置"))
         val call = Call(mapOf("t1" to flow), connect = { rt })
-        val screens = MutableStateFlow<Set<String>>(emptySet())
-        val frame = MutableStateFlow<android.graphics.Bitmap?>(android.graphics.Bitmap.createBitmap(90, 160, android.graphics.Bitmap.Config.ARGB_8888))
+        val fakeStage = FakeStageHandle()
+        val fakePip = FakePipInput(ManualControl.State.Manual)
         val opened = mutableListOf<String>()
-        show(call, screens = screens, frames = { frame }, onOpenTask = { opened += it })
+        show(call, stage = fakeStage, onOpenTask = { opened += it })
         reachActive(call)
         compose.onNodeWithTag("voicecall-keyboard").performClick()
         compose.onNodeWithTag("voicecall-input").performTextInput("帮我开深色模式")
         compose.onNodeWithTag("voicecall-send").performClick()
         awaitText("正在打开设置")
-        // 还没建屏:没有「看画面」;建了屏就出来
+
+        // 任务卡不再提供旧的「看画面」按钮；点任务卡照常打开任务详情
         compose.onAllNodesWithTag("voicecall-task-screen").assertCountEquals(0)
         val taskId = call.feed.items.value.filterIsInstance<com.wangzan101.mika.voicecall.VoiceCallFeedItem.Task>().single().taskId
-        screens.value = setOf(taskId)
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("voicecall-task-screen").fetchSemanticsNodes().isNotEmpty() }
-        // 点「看画面」:画面出现在通话页上,不离开通话;× 关掉
-        compose.onNodeWithTag("voicecall-task-screen").performClick()
-        compose.waitUntil(5_000) { compose.onAllNodesWithTag("voicecall-screen-panel").fetchSemanticsNodes().isNotEmpty() }
-        assertTrue(opened.isEmpty())
-        compose.onNodeWithTag("voicecall-screen-close").performClick()
-        compose.onAllNodesWithTag("voicecall-screen-panel").assertCountEquals(0)
-        // 点卡片:交给宿主打开那件任务
         compose.onNodeWithTag("voicecall-task").performClick()
         assertEquals(listOf(taskId), opened)
-        // 办完了就不再显示「看画面」
+
+        // 常驻虚拟屏建立后自动切换到全幅舞台：可见虚拟屏画布、灵动胶囊、声音与返回控制、人工接管时显示「继续 Mika」
+        fakeStage.frame.value = android.graphics.Bitmap.createBitmap(90, 160, android.graphics.Bitmap.Config.ARGB_8888)
+        fakeStage.pipInput.value = fakePip
+        fakeStage.runningOnStage.value = true
+        fakeStage.activeKind.value = StageKind.Phone
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("voicecall-stage-viewport").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("voicecall-stage-pill").assertIsDisplayed()
+        compose.onNodeWithTag("voicecall-stage-sound").performClick()
+        assertEquals(1, fakeStage.soundToggles)
+        compose.onNodeWithTag("voicecall-stage-resume").performClick()
+        assertEquals(1, fakePip.endControlCount)
+
+        // 点灵动胶囊展开对话与任务抽屉，点关闭收起回到舞台
+        compose.onNodeWithTag("voicecall-stage-pill").performClick()
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("voicecall-drawer").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithTag("voicecall-drawer-close").performClick()
+        compose.onAllNodesWithTag("voicecall-drawer").assertCountEquals(0)
+
+        // 单次任务完成后虚拟屏不消失，继续常驻直到通话挂断
+        fakeStage.runningOnStage.value = false
         flow.value = TaskState.Succeeded("开好了")
-        awaitText("已完成")
-        compose.onAllNodesWithTag("voicecall-task-screen").assertCountEquals(0)
+        compose.onNodeWithTag("voicecall-stage-viewport").assertIsDisplayed()
         call.session.end(EndReason.Hangup)
     }
 

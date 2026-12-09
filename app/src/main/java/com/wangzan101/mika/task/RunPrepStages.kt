@@ -206,7 +206,10 @@ internal suspend fun TaskRun.assemblePrompt(a: RunAssembly, priorTurns: List<Tur
         val owner = (service.application as MikaApp).channels.runtimeFor(peer.channelId)?.isOwnerSender(peer) == true
         SystemPrompt.inGroup(promptWithPersona, owner, peer.peerId)
     } ?: promptWithPersona
-    val basePrompt = SystemPrompt.withLanguage(withGroup, appLang.tag)
+    val basePrompt = SystemPrompt.withLanguage(withGroup, appLang.tag).let { prompt ->
+        if (a.sharedStage == null) prompt
+        else prompt + "\n\n" + PERSISTENT_CALL_STAGE_PROMPT
+    }
     // 这一轮用了人格:拼出了人格层,或者只改了称呼;两样都没有就不记
     val personaLabel = if (persona != null && (personaLayer != null || assistant != PersonaPrompt.DEFAULT_NICKNAME)) {
         Redactor.text("${persona.name} · v${persona.revision}")
@@ -221,3 +224,9 @@ internal suspend fun TaskRun.assemblePrompt(a: RunAssembly, priorTurns: List<Tur
         guest = guest)
     return RunPrompt(userScreens, basePrompt, personaLabel, runSpec)
 }
+
+private const val PERSISTENT_CALL_STAGE_PROMPT =
+    "## Voice Call Persistent Virtual Screen\n" +
+        "You are working inside an active voice call with a persistent virtual screen that stays visible and interactive on the call screen.\n" +
+        "- An app from an earlier step may already be open on your virtual screen. Call phone_observe first before relaunching an app if the request continues from the current page.\n" +
+        "- Keep apps on this virtual screen so the user can watch, touch, and ask follow-up questions. Do NOT call phone_present_to_user unless the user explicitly asks to move the app onto their main phone screen."

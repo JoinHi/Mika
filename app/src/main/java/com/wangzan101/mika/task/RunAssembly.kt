@@ -74,6 +74,10 @@ internal class RunAssembly(
     // 应用访问边界:工具和预览画面共用一份(接手机端口时建),窗口没变时核对结果直接沿用,预览不必每一帧都问窗口
     var accessGuard: com.wangzan101.mika.core.screen.uistate.AppAccessScreenPort? = null
     var smsPrivacy: com.wangzan101.mika.core.cap.phone.sms.SmsPrivateScreen? = null
+    /** 所属父会话的常驻共享舞台槽（如语音通话中）；非空时手机虚拟屏归槽位托管。 */
+    var sharedStage: SharedStageSlot? = null
+    /** 本次运行实际认领并借用了共享手机虚拟屏（收尾时不销毁屏、不还原静音）。 */
+    var borrowedPhoneStage: Boolean = false
 
     suspend fun previewAllowed(): Boolean {
         if (smsPrivacy?.imagesPrivate == true) return false

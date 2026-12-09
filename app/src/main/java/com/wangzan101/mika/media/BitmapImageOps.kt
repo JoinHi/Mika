@@ -70,6 +70,16 @@ object BitmapImageOps : ImageOps {
         try { out.encode(Bitmap.CompressFormat.JPEG, quality) } finally { if (out !== bmp) out.recycle() }
     }
 
+    /** 直接从 Bitmap 按短边上限缩放并编 JPEG（调用方保留原 bmp 所有权，不回收入参）。 */
+    fun bitmapToJpeg(bmp: Bitmap, maxShortSide: Int, quality: Int): ByteArray {
+        val shortSide = minOf(bmp.width, bmp.height)
+        val out = if (shortSide > maxShortSide && shortSide > 0) {
+            val f = maxShortSide.toDouble() / shortSide
+            Bitmap.createScaledBitmap(bmp, max(1, (bmp.width * f).roundToInt()), max(1, (bmp.height * f).roundToInt()), true)
+        } else bmp
+        return try { out.encode(Bitmap.CompressFormat.JPEG, quality) } finally { if (out !== bmp) out.recycle() }
+    }
+
     override fun drawFrame(img: ByteArray, box: IntArray, expandPx: Int, strokePx: Int): ByteArray = use(img) { bmp ->
         require(box.size == 4) { "box must be [l, t, r, b]" }
         val out = bmp.copy(Bitmap.Config.ARGB_8888, true)

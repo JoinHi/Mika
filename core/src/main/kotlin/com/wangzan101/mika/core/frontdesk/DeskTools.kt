@@ -21,6 +21,7 @@ object DeskTools {
     const val ANSWER = "answer_task"
     const val CANCEL = "cancel_task"
     const val READ_RESULT = "read_task_result"
+    const val GET_CURRENT_SCREEN = "get_current_screen"
     const val ASK_OWNER = "ask_owner"
 
     /** 用户定的原文,逐字使用。 */
@@ -43,6 +44,16 @@ object DeskTools {
         DeskToolSet.User -> listOf(dispatch(), add(), answer(), cancel(), readResult())
         DeskToolSet.Phone -> listOf(askOwner())
     }
+
+    /** 只读看屏工具：仅挂在支持常驻虚拟屏的实时语音会话（如 OpenAI Realtime）上，由模型按需决定是否取最新截图。 */
+    fun screenSpec(): JsonObject = tool(
+        GET_CURRENT_SCREEN,
+        "Inspect the persistent virtual screen currently shown in this voice call. Returns the active app/page metadata, " +
+            "compact visible text summary, latest task progress, and attaches a live screenshot image when available. " +
+            "Call this before answering whenever the user asks what is on the screen, asks about items/prices/content on the " +
+            "current page, or follows up after scrolling or operating the virtual screen. Do not call it for unrelated small talk.",
+        required = emptyList(),
+    ) {}
 
     private fun dispatch() = tool(
         DISPATCH,

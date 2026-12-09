@@ -69,4 +69,5 @@
     <string name="voicecall_settings">Setelan panggilan</string>
     <string name="voicecall_bar">Sedang menelepon · kembali ke panggilan</string>
     <string name="voicecall_last_call">Panggilan terakhir · %1$s</string>
+    <string name="voicecall_drawer_toggle">Obrolan &amp; tugas</string>
 </resources>

@@ -477,6 +477,11 @@ class MikaApp : Application(), WebOwner, SandboxOwner, TaskEnvironment.Owner, Ph
         TaskCenterState(getSystemService(android.app.ActivityManager::class.java).isLowRamDevice)
     }
 
+    /** 语音通话等入口托管的常驻共享舞台（按父会话编号索引，不随 TaskService 空闲退出而销毁）。 */
+    val sharedStages: com.wangzan101.mika.task.SharedStageRegistry by lazy {
+        com.wangzan101.mika.task.SharedStageRegistry(this)
+    }
+
     /** 长期个人主会话与其独立任务，由进程持有。 */
     val personal by lazy { com.wangzan101.mika.personal.PersonalRuntime(this) }
 

@@ -69,4 +69,5 @@
     <string name="voicecall_settings">通話設定</string>
     <string name="voicecall_bar">通話中 · 通話に戻る</string>
     <string name="voicecall_last_call">前回の通話 · %1$s</string>
+    <string name="voicecall_drawer_toggle">会話とタスク</string>
 </resources>

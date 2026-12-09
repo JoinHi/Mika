@@ -69,4 +69,5 @@
     <string name="voicecall_settings">تنظیمات تماس</string>
     <string name="voicecall_bar">در تماس · بازگشت به تماس</string>
     <string name="voicecall_last_call">آخرین تماس · %1$s</string>
+    <string name="voicecall_drawer_toggle">گفتگو و کارها</string>
 </resources>

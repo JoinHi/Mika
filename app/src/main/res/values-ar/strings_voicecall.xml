@@ -69,4 +69,5 @@
     <string name="voicecall_settings">إعدادات المكالمة</string>
     <string name="voicecall_bar">في مكالمة · العودة إلى المكالمة</string>
     <string name="voicecall_last_call">آخر مكالمة · %1$s</string>
+    <string name="voicecall_drawer_toggle">المحادثة والمهام</string>
 </resources>

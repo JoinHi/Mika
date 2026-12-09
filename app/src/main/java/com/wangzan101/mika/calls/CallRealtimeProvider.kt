@@ -15,6 +15,23 @@ interface CallRealtimeSession : AutoCloseable {
     fun sendGreeting(text: String): Boolean
     fun setMuted(muted: Boolean): Boolean
     fun sendToolResult(callId: String, result: JsonObject): Boolean = false
+
+    /**
+     * 回传工具结果，并可选附带一张最新虚拟屏 JPEG 截图（仅支持视觉输入的实时协议发送图片，
+     * 其余协议默认回落到纯文本 [sendToolResult]）。
+     */
+    fun sendToolResultWithImage(
+        callId: String,
+        result: JsonObject,
+        imageJpeg: ByteArray? = null,
+        imageCaption: String = "",
+    ): Boolean = sendToolResult(callId, result)
+
+    /**
+     * 虚拟屏画面已更新：清除上一张旧截图上下文并可选静默告知模型重取新图（不触发主动开口）。
+     * 不支持的协议返回 false。
+     */
+    fun invalidateScreenImage(noticeText: String? = null): Boolean = false
     /**
      * 后台任务来了消息:等手上这句说完、用户也没在说话时再说,不打断;说不了返回 false(调用方改走别的路)。
      * 收下的消息最后一定回一次 [ended]:说完了为 true;被插话打断、或没轮到说通话就断了为 false。

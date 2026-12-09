@@ -29,16 +29,22 @@ import com.wangzan101.mika.calls.VolcRealtimeClient
 import com.wangzan101.mika.calls.VolcRealtimeConfig
 import com.wangzan101.mika.calls.VolcRealtimeCredentials
 import com.wangzan101.mika.calls.VolcRealtimeException
+import com.wangzan101.mika.core.agent.TaskState
 import com.wangzan101.mika.core.agent.Turn as ChatTurn
 import com.wangzan101.mika.core.assembly.DeskToolIndex
 import com.wangzan101.mika.core.frontdesk.DeskPersona
 import com.wangzan101.mika.core.frontdesk.DeskPrompt
 import com.wangzan101.mika.core.frontdesk.DeskTaskPhase
+import com.wangzan101.mika.core.frontdesk.DeskTaskView
 import com.wangzan101.mika.core.frontdesk.DeskToolSet
 import com.wangzan101.mika.core.frontdesk.DeskTools
 import com.wangzan101.mika.core.frontdesk.LlmBrain
 import com.wangzan101.mika.core.frontdesk.opening
+import com.wangzan101.mika.chat.ui.NeedOps
 import com.wangzan101.mika.frontdesk.DeskRegistry
+import com.wangzan101.mika.takeover.Takeover
+import com.wangzan101.mika.task.StageHandle
+import com.wangzan101.mika.task.StageSnapshot
 import com.wangzan101.mika.i18n.tr
 import com.wangzan101.mika.voice.cascade.CallUse
 import com.wangzan101.mika.voice.cascade.CascadeEngine
@@ -62,7 +68,6 @@ import com.wangzan101.mika.voicecall.deskReportSpeech
 import com.wangzan101.mika.voicecall.typedDeskResult
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import android.graphics.Bitmap
 import com.wangzan101.mika.voicecall.VoiceCallTaskLink
 import com.wangzan101.mika.voicecall.VoiceCallConversation
 import kotlinx.coroutines.Dispatchers
@@ -76,9 +81,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 
+/** 通话页内复用 [com.wangzan101.mika.chat.ui.DeskNeedCard] 所需的最小状态与操作回调。 */
+class VoiceCallNeedHost internal constructor(
+    val runState: (String) -> StateFlow<TaskState>? = { null },
+    val runStage: (String) -> StateFlow<Takeover.Stage>? = { null },
+    val appLabel: (String) -> String = { it },
+    internal val needOps: (String) -> NeedOps,
+    val onAnswer: (taskId: String, words: String) -> Unit,
+    val onCancel: (taskId: String) -> Unit,
+)
+
 /**
- * 一通通话的页面侧持有物:会话、前台有没有任务在办([busy])、免提、转写、上屏的对话流,以及页面此刻显不显;
- * [screens] 是此刻有虚拟屏(或网页)的任务会话,任务卡上据此显示「看画面」;[frames] 按任务给出那块屏的实时画面。
+ * 一通通话的页面侧持有物:会话、前台有没有任务在办([busy])、免提、转写、上屏的对话流，
+ * 以及绑定整通通话生命周期的常驻舞台([stage])、任务视图([deskTasks])与页内待处理卡片宿主([needHost])。
  */
 @Stable
 class VoiceCallHolder(
@@ -87,16 +102,14 @@ class VoiceCallHolder(
     val audioRoute: VoiceCallAudioRoute,
     val transcript: VoiceCallTranscript,
     val feed: VoiceCallFeed,
-    val screens: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
-    val frames: (String) -> StateFlow<Bitmap?>? = { null },
+    val stage: StageHandle? = null,
+    val deskTasks: StateFlow<List<DeskTaskView>> = MutableStateFlow(emptyList()),
+    val needHost: VoiceCallNeedHost? = null,
     /** 这一通接着的会话:通话记录、跳回聊天都按它。 */
     val conversationId: String = "",
 ) {
     /** 这一通的编号(通话记录里的那条)。 */
     val callId: String get() = transcript.callId
-
-    /** 通话页上正在看哪件任务的画面(任务会话编号);收起再亮回来还接着看。 */
-    var watching by mutableStateOf<String?>(null)
 }
 
 /** 通话页此刻在哪个阶段:门禁(还没通话)或通话中。 */
@@ -165,8 +178,9 @@ class VoiceCallController(
                 showPage()
                 return
             }
-            // 终态的通话即将被新一通或门禁替换:先幂等释放它的音频路由
+            // 终态的通话即将被新一通或门禁替换:先幂等释放它的音频路由与常驻舞台
             runCatching { current.call.audioRoute.end() }
+            runCatching { current.call.stage?.close() }
         }
         if (standard()) {
             if (cascade.blocker(CallUse.InApp) != null) {
@@ -227,15 +241,17 @@ class VoiceCallController(
                 hidePage()
                 when (current.call.session.state.value) {
                     is VoiceCallState.Ended -> {
-                        // 终态通话被丢弃:释放音频路由(状态监听里可能已释放,end 幂等)
+                        // 终态通话被丢弃:释放音频路由与常驻舞台(状态监听里可能已释放,均幂等)
                         runCatching { current.call.audioRoute.end() }
+                        runCatching { current.call.stage?.close() }
                         stage = null
                         cancelCallScope()
                     }
                     is VoiceCallState.Failed -> {
-                        // 失败不重试直接收起:落终态收场后把页面一并拆掉(只 end 不收页,用户得再点一次)
+                        // 失败不重试直接收起:落终态收场后把页面与常驻舞台一并拆掉(只 end 不收页,用户得再点一次)
                         current.call.session.end(EndReason.Hangup)
                         runCatching { current.call.audioRoute.end() }
+                        runCatching { current.call.stage?.close() }
                         stage = null
                         cancelCallScope()
                     }
@@ -267,6 +283,7 @@ class VoiceCallController(
             if (current.call.session.state.value !is VoiceCallState.Ended) current.call.session.end(EndReason.Hangup)
         }
         runCatching { current.call.audioRoute.end() }
+        runCatching { current.call.stage?.close() }
         stage = null
         cancelCallScope()
         // 页面销毁后状态收集也随之没了:写回在这里兜底。先等会话收尾(最后一段转写先落进聚合),
@@ -282,8 +299,11 @@ class VoiceCallController(
     }
 
     private fun openCall() {
-        // 旧的一通要被新一通替换:先幂等释放它的音频路由(正常终态时状态监听已经释放过)
-        (stage as? VoiceCallStage.InCall)?.let { runCatching { it.call.audioRoute.end() } }
+        // 旧的一通要被新一通替换:先幂等释放它的音频路由与常驻舞台(正常终态时状态监听已经释放过)
+        (stage as? VoiceCallStage.InCall)?.let {
+            runCatching { it.call.audioRoute.end() }
+            runCatching { it.call.stage?.close() }
+        }
         cancelCallScope()
         val standard = standard()
         val profile = if (standard) null else activeProfile()
@@ -301,12 +321,18 @@ class VoiceCallController(
             recordCall = deps.recordCall,
         )
         val desk = deps.desks.desk(conversation)
+        // 为本通语音通话打开常驻舞台槽（懒建屏，直到挂断通话才销毁）
+        val stageHandle = runCatching { deps.openStage(conversation) }.getOrNull()
         // 通话页每次从空白开始,只放这一通的;整条对话在聊天页
         val feed = VoiceCallFeed()
         val echoWindow = RingBuffer<String>(ECHO_WINDOW_CAPACITY_CHARS)
         val gate = VoiceCallRequest(echoWindow)
         val executor = deps.desks.executor(conversation, gate)
-        val bridge = VoiceDeskBridge(desk, executor, { currentRealtime }, ::deskReportSpeech, onSpoken = echoWindow::append)
+        val bridge = VoiceDeskBridge(
+            desk, executor, { currentRealtime }, ::deskReportSpeech,
+            onSpoken = echoWindow::append,
+            readScreen = { stageHandle?.readSnapshot(desk.active.value) ?: StageSnapshot.NoScreen },
+        )
         // 会话的回调要回头告诉会话(打字结果已显示):先声明,下面建好
         lateinit var session: VoiceCallSession
         val idleMinutes = VoiceModelEnvironment.get(deps.context).catalog.state.value.selections.idleMinutes
@@ -345,6 +371,7 @@ class VoiceCallController(
                         speaker = profile.speaker,
                         model = profile.model,
                         agentTools = true,
+                        screenVisionTool = profile.protocol == CallVoiceProtocol.OPENAI_REALTIME && stageHandle != null,
                         protocol = profile.protocol,
                         deskPersona = deps.persona(),
                     ),
@@ -385,12 +412,14 @@ class VoiceCallController(
             },
             onAssistantDraft = feed::onAssistantDraft,
         )
-        // 已有活动会话时服务拒第二通:立即销毁新会话,不让它占音频
+        // 已有活动会话时服务拒第二通:立即销毁新会话与舞台槽,不让它占音频
         val attached = runCatching { deps.attachService(session) }.getOrElse {
+            stageHandle?.close()
             session.end(EndReason.Hangup)
             return
         }
         if (!attached) {
+            stageHandle?.close()
             session.end(EndReason.Hangup)
             return
         }
@@ -400,18 +429,42 @@ class VoiceCallController(
             // 这时已换成下一通的话不动它的会话
             if (this@VoiceCallController.callScope === callScope) currentRealtime = null
         }
+        // 画面变化（手动滑屏防抖后、切应用、任务抢占/结束）时清旧截图并静默提示模型重取新图
+        if (stageHandle != null) {
+            callScope.launch {
+                stageHandle.stageChanged.collect {
+                    currentRealtime?.invalidateScreenImage(STAGE_CHANGED_NOTICE)
+                }
+            }
+        }
         // 前台的任务板进对话流:每件任务一张卡,进展加步骤;任务有了进展也算通话里的新内容,静默挂断重新计时
         callScope.launch {
-            desk.active.collect {
-                feed.onTasks(it)
+            var lastStepSignature = ""
+            desk.active.collect { views ->
+                feed.onTasks(views)
                 session.onActivity()
+                val stepSig = views.joinToString("|") { "${it.taskId}:${it.state}:${it.steps.size}:${it.line.orEmpty()}" }
+                if (lastStepSignature.isNotEmpty() && stepSig != lastStepSignature && stageHandle?.activeKind?.value != null) {
+                    currentRealtime?.invalidateScreenImage(STAGE_CHANGED_NOTICE)
+                }
+                lastStepSignature = stepSig
             }
         }
         val busy = desk.active
             .map { views -> views.any { it.state == DeskTaskPhase.Running || it.state == DeskTaskPhase.Queued } }
             .stateIn(callScope, SharingStarted.Eagerly, false)
+        val needHost = deps.needOps?.let { ops ->
+            VoiceCallNeedHost(
+                runState = deps.runState,
+                runStage = deps.runStage,
+                appLabel = deps.appLabel,
+                needOps = ops,
+                onAnswer = { id, words -> desk.answer(id, words) },
+                onCancel = { id -> desk.cancel(id) },
+            )
+        }
         stage = VoiceCallStage.InCall(
-            VoiceCallHolder(session, busy, VoiceCallAudioRoute(deps.context), transcript, feed, deps.screens, deps.frames, conversation),
+            VoiceCallHolder(session, busy, VoiceCallAudioRoute(deps.context), transcript, feed, stageHandle, desk.active, needHost, conversation),
         )
         showPage()
     }
@@ -426,11 +479,13 @@ class VoiceCallController(
     private companion object {
         /** 实时会话开场说明里任务板和记忆最多放这么多字(说明总长有上限)。 */
         const val MAX_OPENING_BOARD_CHARS = 4_000
+        const val STAGE_CHANGED_NOTICE =
+            "[Screen updated] The persistent virtual screen changed. Call get_current_screen again before answering anything about the current page."
     }
 }
 
 /** 通话页的生产依赖;都是函数,宿主(ChatScreen 所在层)按 App 容器填。 */
-class VoiceCallDeps(
+class VoiceCallDeps internal constructor(
     val context: android.content.Context,
     val scope: CoroutineScope,
     /** 应用级作用域(比页面长寿):页面销毁后仍要跑完的收尾用它。 */
@@ -463,10 +518,13 @@ class VoiceCallDeps(
     val openCallRecord: (conversationId: String, callId: String) -> Unit = { _, _ -> },
     /** 这件任务(会话编号)此刻在跑的那次运行;没在跑为 null。 */
     val liveRun: (String) -> String? = { null },
-    /** 此刻有虚拟屏或网页的任务会话。 */
-    val screens: StateFlow<Set<String>> = MutableStateFlow(emptySet()),
-    /** 这件任务(会话编号)那块屏的实时画面;没有在跑的为 null。 */
-    val frames: (String) -> StateFlow<Bitmap?>? = { null },
+    /** 为本通通话打开常驻舞台槽（挂断时释放）。 */
+    val openStage: (conversationId: String) -> StageHandle? = { null },
+    /** 供通话页内复用 DeskNeedCard 读取子任务状态与接管阶段。 */
+    val runState: (String) -> StateFlow<TaskState>? = { null },
+    val runStage: (String) -> StateFlow<Takeover.Stage>? = { null },
+    val appLabel: (String) -> String = { it },
+    internal val needOps: ((String) -> NeedOps)? = null,
     /** 对话用量计量器;标准模式通话记入这条对话。 */
     val meter: (String) -> com.wangzan101.mika.core.model.usage.ConversationMeter? = { null },
 )
@@ -528,6 +586,7 @@ fun VoiceCallHost(
                 is VoiceCallState.Failed -> call.audioRoute.end()
                 is VoiceCallState.Ended -> {
                     call.audioRoute.end()
+                    runCatching { call.stage?.close() }
                     call.transcript.close(state.reason.wire)
                 }
                 else -> Unit

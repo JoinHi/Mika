@@ -12,6 +12,8 @@ import com.wangzan101.mika.core.frontdesk.DeskToolExecutor
 import com.wangzan101.mika.core.frontdesk.DeskTools
 import com.wangzan101.mika.core.frontdesk.FrontDesk
 import com.wangzan101.mika.core.frontdesk.ReportPolicy
+import com.wangzan101.mika.task.StageKind
+import com.wangzan101.mika.task.StageSnapshot
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,10 +24,14 @@ import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -189,5 +195,62 @@ class VoiceDeskBridgeTest {
         runCurrent()
         assertEquals(listOf("t1"), chat)
         assertTrue(r.sink.recorded.isEmpty())
+    }
+
+    @Test fun getCurrentScreenReturnsSnapshotWithImageAndHandlesEdgeStates() = runTest {
+        val r = rig()
+        var current: StageSnapshot = StageSnapshot.NoScreen
+        val screenBridge = VoiceDeskBridge(
+            r.desk,
+            r.executor,
+            { r.live },
+            { report -> "${report.title}:${report.event::class.simpleName}" },
+            readScreen = { current },
+        )
+
+        val empty = screenBridge.onFunctionCall("s1", DeskTools.GET_CURRENT_SCREEN, JsonObject(emptyMap()))
+        assertEquals("no_screen_open", empty.status())
+        assertNull(r.realtime.toolImages.last().second)
+
+        current = StageSnapshot.Restricted("app_blocked")
+        val blocked = screenBridge.onFunctionCall("s2", DeskTools.GET_CURRENT_SCREEN, JsonObject(emptyMap()))
+        assertEquals("screen_restricted", blocked.status())
+        assertEquals("app_blocked", blocked.getValue("reason").jsonPrimitive.content)
+        assertNull(r.realtime.toolImages.last().second)
+
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x01, 0x02)
+        current = StageSnapshot.Ready(
+            kind = StageKind.Phone,
+            appName = "淘宝",
+            packageName = "com.taobao.taobao",
+            visibleText = "蓝牙耳机 | ¥199",
+            taskProgress = listOf("逛淘宝 [running]: 搜索蓝牙耳机"),
+            jpeg = jpeg,
+            blackFrame = false,
+        )
+        val ok = screenBridge.onFunctionCall("s3", DeskTools.GET_CURRENT_SCREEN, JsonObject(emptyMap()))
+        assertEquals("ok", ok.status())
+        assertEquals("phone", ok.getValue("surface").jsonPrimitive.content)
+        assertEquals("淘宝", ok.getValue("app").jsonPrimitive.content)
+        assertEquals("com.taobao.taobao", ok.getValue("package").jsonPrimitive.content)
+        assertEquals("蓝牙耳机 | ¥199", ok.getValue("visible_text").jsonPrimitive.content)
+        assertEquals(listOf("逛淘宝 [running]: 搜索蓝牙耳机"), ok.getValue("task_progress").jsonArray.map { it.jsonPrimitive.content })
+        assertTrue(ok.getValue("image_attached").jsonPrimitive.boolean)
+        assertArrayEquals(jpeg, r.realtime.toolImages.last().second)
+
+        current = StageSnapshot.Ready(
+            kind = StageKind.Phone,
+            appName = "银行",
+            packageName = "com.bank.app",
+            visibleText = "",
+            taskProgress = emptyList(),
+            jpeg = null,
+            blackFrame = true,
+        )
+        val black = screenBridge.onFunctionCall("s4", DeskTools.GET_CURRENT_SCREEN, JsonObject(emptyMap()))
+        assertEquals("ok", black.status())
+        assertFalse(black.getValue("image_attached").jsonPrimitive.boolean)
+        assertTrue(black.containsKey("note"))
+        assertNull(r.realtime.toolImages.last().second)
     }
 }

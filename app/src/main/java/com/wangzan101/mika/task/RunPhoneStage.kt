@@ -62,6 +62,8 @@ internal suspend fun TaskRun.assemblePhone(a: RunAssembly): RunPhone {
     var accessGuard by a::accessGuard
     var smsPrivacy by a::smsPrivacy
     val appAccess = (service.application as MikaApp).appAccess
+    val stageSlot = (service.application as MikaApp).sharedStages.slotForChild(conversationId)
+    a.sharedStage = stageSlot
     val metrics = phoneRuntime.mainScreenMetrics()
     // 在 App 里操作的节奏(设置 › 任务运行,未覆盖的 App 跟随全局;评测、真机验收按钩子覆盖,
     // 钩子设了档位时按应用覆盖不参与——评测要的是确定)
@@ -86,6 +88,7 @@ internal suspend fun TaskRun.assemblePhone(a: RunAssembly): RunPhone {
         calendarBulkWriter = { events ->
             withContext(Dispatchers.IO) { CalendarBulkWriter.insert(service, events) }
         },
+        hasSharedDisplay = { stageSlot?.hasPhoneDisplay == true },
     ) { connectPhone(a, appAccess, metrics, pace, shellUp, states) }
     val accessedPhone = com.wangzan101.mika.core.screen.uistate.AppAccessScreenPort(
         phoneScreen, appAccess,
@@ -128,110 +131,165 @@ internal suspend fun TaskRun.connectPhone(a: RunAssembly, appAccess: com.wangzan
     val side = a.side
     // 版本要求只属于手机操作;旧系统仍可聊天、使用网页和沙箱,也不应被引导去配对不支持的助手。
     if (Build.VERSION.SDK_INT < Prerequisites.MIN_SDK) throw PhoneUnavailable(TaskService.TOO_OLD)
-    takePhoneSeat()
-    val conn = connection ?: phoneServices.sharedShell.acquire().also { connection = it }
-    val shell = withTimeoutOrNull(SHELL_WAIT_MS) { conn.shell.filterNotNull().first() }
-        ?: run {
-            phoneServices.setupPrompt.request(conversationId, runState.runId.value)
-            // 只用 USB 命令起过的助手停了:照实说要再运行命令,不让人去找无线调试
-            throw PhoneUnavailable(
-                when (phoneServices.shellControl.restart) {
-                    HelperRestart.UsbCommand, HelperRestart.LocalPort -> NO_PHONE_HELPER_USB
-                    HelperRestart.Shizuku -> NO_PHONE_HELPER_SHIZUKU
-                    HelperRestart.Wireless, HelperRestart.None -> NO_PHONE_HELPER
-                },
-            )
-        }
-    // 服务卡在「开着却没运行」、正在自动重启时多等一会儿,修好了接着做,放弃了照常报错
-    val a11y = AccessibilityRepair.awaitService(ScreenAccessibility.instance, phoneServices.recovery.accessibilityRepair.phase, A11Y_WAIT_MS)
-        ?: throw PhoneUnavailable(StatusCopy.accessibilityUnavailable(phoneServices.recovery.accessibility.value.enabled))
-    recovery.beginRun(shell, key)
-    if (FeatureFlags.get(service).animationsOffInTasks()) recovery.holdAnimations(shell)
-    // 只有用过手机的任务才跟着 shell 的死活:shell 没了,虚拟屏和上面的 App 一起没了
-    shellDeath = IBinder.DeathRecipient {
-        shellDied = true
-        val running = loop
-        if (running != null) running.cancel() else job?.cancel()
-    }.also { shell.asBinder().linkToDeath(it, 0) }
-    shellBinder = shell.asBinder()
-    side.launch { conn.shell.map { it != null }.collect { shellUp.value = it } }
-    val agentDisplay = LazyAgentDisplay(metrics.widthPixels, metrics.heightPixels, sizeOf = { it.width to it.height }) {
-        suspend fun create() = resources.acquire(Dispatchers.IO, AgentDisplay::release) { AgentDisplay(shell, metrics.widthPixels, metrics.heightPixels, metrics.densityDpi, service.getSystemService(DisplayManager::class.java)) }
-        try {
-            create()
-        } catch (e: Exception) {
-            if (e is CancellationException || e !is IllegalStateException && e !is RemoteException) throw e
-            if (!service.otherRunHasDisplay(this@connectPhone)) throw e
-            // 外壳建不出第二块屏:本任务排在后面,等别的任务的屏都放掉再建
-            publish(TaskState.Held(GateReason.queued(WAITING_DISPLAY)))
-            while (service.otherRunHasDisplay(this@connectPhone)) delay(DISPLAY_RETRY_MS)
-            create()
-        }.also { d ->
-            activePhoneDisplay = d
-            runState._displayId.value = d.displayId
-            runState._pipInput.value = PipInputImpl(
+    val stageSlot = a.sharedStage?.takeUnless { it.isClosed }
+    if (stageSlot != null && stageSlot.claimPhoneRun(key)) {
+        a.borrowedPhoneStage = true
+    }
+    return try {
+        takePhoneSeat()
+        val conn = connection ?: phoneServices.sharedShell.acquire().also { connection = it }
+        val shell = withTimeoutOrNull(SHELL_WAIT_MS) { conn.shell.filterNotNull().first() }
+            ?: run {
+                phoneServices.setupPrompt.request(conversationId, runState.runId.value)
+                // 只用 USB 命令起过的助手停了:照实说要再运行命令,不让人去找无线调试
+                throw PhoneUnavailable(
+                    when (phoneServices.shellControl.restart) {
+                        HelperRestart.UsbCommand, HelperRestart.LocalPort -> NO_PHONE_HELPER_USB
+                        HelperRestart.Shizuku -> NO_PHONE_HELPER_SHIZUKU
+                        HelperRestart.Wireless, HelperRestart.None -> NO_PHONE_HELPER
+                    },
+                )
+            }
+        // 服务卡在「开着却没运行」、正在自动重启时多等一会儿,修好了接着做,放弃了照常报错
+        val a11y = AccessibilityRepair.awaitService(ScreenAccessibility.instance, phoneServices.recovery.accessibilityRepair.phase, A11Y_WAIT_MS)
+            ?: throw PhoneUnavailable(StatusCopy.accessibilityUnavailable(phoneServices.recovery.accessibility.value.enabled))
+        recovery.beginRun(shell, key)
+        if (FeatureFlags.get(service).animationsOffInTasks()) recovery.holdAnimations(shell)
+        // 只有用过手机的任务才跟着 shell 的死活:shell 没了,虚拟屏和上面的 App 一起没了
+        shellDeath = IBinder.DeathRecipient {
+            shellDied = true
+            val running = loop
+            if (running != null) running.cancel() else job?.cancel()
+        }.also { shell.asBinder().linkToDeath(it, 0) }
+        shellBinder = shell.asBinder()
+        side.launch { conn.shell.map { it != null }.collect { shellUp.value = it } }
+        val agentDisplay = LazyAgentDisplay(metrics.widthPixels, metrics.heightPixels, sizeOf = { it.width to it.height }) {
+            suspend fun createDisplay() = AgentDisplay(
                 shell,
-                d,
-                manualControl,
-                ::beginScreenControl,
-                ::continueAfterPipControl,
-                ::releaseScreenControl,
-                { pipTargetReady(d.displayId) },
+                metrics.widthPixels,
+                metrics.heightPixels,
+                metrics.densityDpi,
+                service.getSystemService(DisplayManager::class.java),
             )
-            side.launch {
-                combine(d.frames, runState._appShown.flow) { frame, shown -> frame to shown }.collect { (frame, shown) ->
-                    if (dispatcher?.surface != WEB) {
-                        val allowed = frame.takeIf { a.previewAllowed() }
+            suspend fun createWithRetry(allocate: suspend () -> AgentDisplay): AgentDisplay = try {
+                allocate()
+            } catch (e: Exception) {
+                if (e is CancellationException || e !is IllegalStateException && e !is RemoteException) throw e
+                if (!service.otherRunHasDisplay(this@connectPhone)) throw e
+                // 外壳建不出第二块屏:本任务排在后面,等别的任务的屏都放掉再建
+                publish(TaskState.Held(GateReason.queued(WAITING_DISPLAY)))
+                while (service.otherRunHasDisplay(this@connectPhone)) delay(DISPLAY_RETRY_MS)
+                allocate()
+            }
+            val display = if (a.borrowedPhoneStage && stageSlot != null) {
+                stageSlot.getOrCreateDisplay(shell) {
+                    createWithRetry { withContext(Dispatchers.IO) { createDisplay() } }
+                }
+            } else {
+                createWithRetry { resources.acquire(Dispatchers.IO, AgentDisplay::release) { createDisplay() } }
+            }
+            display.also { d ->
+                activePhoneDisplay = d
+                runState._displayId.value = d.displayId
+                val pipInput = PipInputImpl(
+                    shell,
+                    d,
+                    manualControl,
+                    ::beginScreenControl,
+                    ::continueAfterPipControl,
+                    ::releaseScreenControl,
+                    { pipTargetReady(d.displayId) },
+                )
+                runState._pipInput.value = pipInput
+                if (a.borrowedPhoneStage && stageSlot != null) {
+                    stageSlot.attachRunControls(key, pipInput, phoneRuntime::togglePipSound)
+                }
+                side.launch {
+                    combine(d.frames, runState._appShown.flow) { frame, shown -> frame to shown }.collect { (frame, shown) ->
                         if (dispatcher?.surface != WEB) {
-                            runState._frames.value = allowed
-                            runState._phoneFrames.value = allowed.takeIf { shown }
+                            val allowed = frame.takeIf { a.previewAllowed() }
+                            if (dispatcher?.surface != WEB) {
+                                runState._frames.value = allowed
+                                runState._phoneFrames.value = allowed.takeIf { shown }
+                            }
+                        }
+                    }
+                }
+                side.launch {
+                    appAccess.state.collect {
+                        if (dispatcher?.surface != WEB && !a.previewAllowed()) {
+                            runState._frames.value = null
+                            runState._phoneFrames.value = null
                         }
                     }
                 }
             }
-            side.launch {
-                appAccess.state.collect {
-                    if (dispatcher?.surface != WEB && !a.previewAllowed()) {
-                        runState._frames.value = null
-                        runState._phoneFrames.value = null
-                    }
+        }
+        val (audio, muter) = if (a.borrowedPhoneStage && stageSlot != null) {
+            stageSlot.ensurePhoneFoundation(phoneServices, shell, recovery) { s, aMute -> phoneRuntime.appMuter(s, aMute) }
+        } else {
+            val aMute = recovery.audioMute(shell, key)
+            aMute to phoneRuntime.appMuter(shell, aMute)
+        }
+        mute = audio
+        // 占用登记里的名字:另一份用户里的那份单独占,和本来那份互不挡;占着的任务还在不在用它,问内置助手
+        fun claimKey(pkg: String, user: Int?) = if (user == null) pkg else "$pkg@$user"
+        fun stillUsed(pkg: String, user: Int?): () -> Boolean = {
+            runCatching { if (user == null) shell.displayOfPackage(pkg) else shell.displayOfPackageInUser(pkg, user) }.getOrDefault(-1) >= 0
+        }
+        val screen = AndroidScreen(
+            a11y, shell, agentDisplay, { recovery.markClipHeld(it) },
+            clipLock = service.clipLock, checkOtherTasks = true,
+            reserve = { pkg -> service.reservePackage(pkg, key, stillUsed(pkg, null)) },
+            reserveCopy = { pkg, user -> service.reservePackage(claimKey(pkg, user), key, stillUsed(pkg, user)) },
+            appFree = { pkg, user -> service.packageFree(claimKey(pkg, user), key, stillUsed(pkg, user)) },
+            // 模型要了等:等的时候界面写「等另一个任务用完某 App」(仍是在干活,不算要你处理),等完放回原来那句
+            awaitApp = { pkg, user, timeoutMs, free ->
+                phoneRuntime.waitingForApp(ConfirmationNotifier.appLabel(service, pkg)) { service.awaitPackage(claimKey(pkg, user), key, timeoutMs, free) }
+            },
+            clipSaved = { original, ours -> recovery.saveClip(original, ours) },
+            handedOver = { handoverRef?.handedOver == true },
+            // 打字一段一段出来;限制浏览快慢的 App(设置里像人/覆盖)打得更慢
+            typing = { pkg -> pace.of(pkg).typing() },
+            // 启动前就静上,开头几秒也没声;启动被拒就还原
+            onBeforeOpen = muter::beforeOpen,
+            notOpened = muter::notOpened,
+            appAccess = appAccess,
+            shareAudioFile = { path -> phoneRuntime.shareWorkspaceAudio(path) },
+            shareImageFile = { path -> shareWorkspaceImage(path) },
+            shareVideoFile = { path -> shareWorkspaceVideo(path) },
+        )
+        val side0 = PhoneSide(shell, a11y, screen, agentDisplay, muter)
+        phone = side0
+        if (a.borrowedPhoneStage && stageSlot != null) {
+            // 借用已有常驻屏时先承接屏上已有前台 App，避免 watchTarget 误判为用户在主屏误点打开而挪回主屏
+            if (stageSlot.hasPhoneDisplay) {
+                val d = agentDisplay.get()
+                val topTask = withContext(Dispatchers.IO) { runCatching { shell.topTaskId(d.displayId) }.getOrDefault(-1) }
+                val topPkg = if (topTask >= 0) withContext(Dispatchers.IO) {
+                    runCatching { shell.packageOfTask(topTask) }.getOrNull()?.takeIf { it.isNotBlank() }
+                } else null
+                if (topPkg != null) {
+                    val topUser = withContext(Dispatchers.IO) { runCatching { shell.userOfTask(topTask) }.getOrDefault(-1) }
+                    screen.targetPackage = topPkg
+                    screen._target.value = AndroidScreen.TargetApp(topPkg, topTask, topUser)
+                    runState._appShown.value = true
+                    stageSlot.noteForegroundApp(topPkg, topUser)
                 }
             }
+            side.launch {
+                screen.target.collect { t -> stageSlot.noteForegroundApp(t?.packageName, t?.userId ?: -1) }
+            }
         }
+        phoneRuntime.watchTarget(side0, states)
+        screen
+    } catch (t: Throwable) {
+        if (a.borrowedPhoneStage) {
+            a.borrowedPhoneStage = false
+            stageSlot?.detachPhoneRun(key, null)
+        }
+        throw t
     }
-    val audio = recovery.audioMute(shell, key).also { mute = it }
-    val muter = phoneRuntime.appMuter(shell, audio)
-    // 占用登记里的名字:另一份用户里的那份单独占,和本来那份互不挡;占着的任务还在不在用它,问内置助手
-    fun claimKey(pkg: String, user: Int?) = if (user == null) pkg else "$pkg@$user"
-    fun stillUsed(pkg: String, user: Int?): () -> Boolean = {
-        runCatching { if (user == null) shell.displayOfPackage(pkg) else shell.displayOfPackageInUser(pkg, user) }.getOrDefault(-1) >= 0
-    }
-    val screen = AndroidScreen(
-        a11y, shell, agentDisplay, { recovery.markClipHeld(it) },
-        clipLock = service.clipLock, checkOtherTasks = true,
-        reserve = { pkg -> service.reservePackage(pkg, key, stillUsed(pkg, null)) },
-        reserveCopy = { pkg, user -> service.reservePackage(claimKey(pkg, user), key, stillUsed(pkg, user)) },
-        appFree = { pkg, user -> service.packageFree(claimKey(pkg, user), key, stillUsed(pkg, user)) },
-        // 模型要了等:等的时候界面写「等另一个任务用完某 App」(仍是在干活,不算要你处理),等完放回原来那句
-        awaitApp = { pkg, user, timeoutMs, free ->
-            phoneRuntime.waitingForApp(ConfirmationNotifier.appLabel(service, pkg)) { service.awaitPackage(claimKey(pkg, user), key, timeoutMs, free) }
-        },
-        clipSaved = { original, ours -> recovery.saveClip(original, ours) },
-        handedOver = { handoverRef?.handedOver == true },
-        // 打字一段一段出来;限制浏览快慢的 App(设置里像人/覆盖)打得更慢
-        typing = { pkg -> pace.of(pkg).typing() },
-        // 启动前就静上,开头几秒也没声;启动被拒就还原
-        onBeforeOpen = muter::beforeOpen,
-        notOpened = muter::notOpened,
-        appAccess = appAccess,
-        shareAudioFile = { path -> phoneRuntime.shareWorkspaceAudio(path) },
-        shareImageFile = { path -> shareWorkspaceImage(path) },
-        shareVideoFile = { path -> shareWorkspaceVideo(path) },
-    )
-    val side0 = PhoneSide(shell, a11y, screen, agentDisplay, muter)
-    phone = side0
-    phoneRuntime.watchTarget(side0, states)
-    return screen
 }
 
     // 挪回虚拟屏后等窗口出现,Agent 接下来读屏才读得到

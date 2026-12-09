@@ -728,9 +728,15 @@ class TaskRun(
         withContext(Dispatchers.IO + NonCancellable) {
             // 前面哪步抛错,屏和网页显示也照放(按建的反序)
             try {
-                // 先定 Mika 屏上 App 的去留(留下的挪到主屏后面、正在出声的关掉)并释放屏,再还原静音:留下的不会突然出声
-                val apps = phone?.takeIf { !shellDied }?.let { p ->
-                    p.display.current?.let { d -> AppsAfterTaskEnd.finish(p.shell, d.displayId, c.afterTask) }
+                // 借用常驻舞台时保留虚拟屏与 App 状态，由舞台槽在通话挂断时统一按 AppsAfterTaskEnd 收尾并还原静音
+                val apps = if (c.borrowedPhoneStage) {
+                    c.sharedStage?.detachPhoneRun(key, c.afterTask)
+                    null
+                } else {
+                    // 先定 Mika 屏上 App 的去留(留下的挪到主屏后面、正在出声的关掉)并释放屏,再还原静音:留下的不会突然出声
+                    phone?.takeIf { !shellDied }?.let { p ->
+                        p.display.current?.let { d -> AppsAfterTaskEnd.finish(p.shell, d.displayId, c.afterTask) }
+                    }
                 }
                 c.record?.let { r ->
                     apps?.let { r.event(RunEvent.State(System.currentTimeMillis(), "apps_after_task", it.detail)) }
@@ -747,7 +753,11 @@ class TaskRun(
                     if (BuildConfig.DEBUG) c.runStore?.mirrorToExternal(r.runId)
                 }
                 // 恢复抛错也要撤掉「在跑」的登记,否则这份记录永远不归恢复处理
-                try { c.mute?.restoreAll() } finally { recovery.endRun(key) }
+                try {
+                    if (!c.borrowedPhoneStage) c.mute?.restoreAll()
+                } finally {
+                    recovery.endRun(key)
+                }
                 // 没有别的任务在跑了就还原系统动画(本进程能直接写,助手断了也还原得了)
                 if (c.connection != null) runCatching { recovery.releaseAnimations(phone?.shell?.takeIf { !shellDied }) }
                 c.watcher?.close()

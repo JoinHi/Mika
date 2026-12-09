@@ -69,4 +69,5 @@
     <string name="voicecall_settings">통화 설정</string>
     <string name="voicecall_bar">통화 중 · 통화로 돌아가기</string>
     <string name="voicecall_last_call">지난 통화 · %1$s</string>
+    <string name="voicecall_drawer_toggle">대화 및 작업</string>
 </resources>

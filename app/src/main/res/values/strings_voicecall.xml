@@ -69,4 +69,5 @@
     <string name="voicecall_settings">Call settings</string>
     <string name="voicecall_bar">On a call · back to the call</string>
     <string name="voicecall_last_call">Last call · %1$s</string>
+    <string name="voicecall_drawer_toggle">Chat &amp; tasks</string>
 </resources>

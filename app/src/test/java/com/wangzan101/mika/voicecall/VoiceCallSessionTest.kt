@@ -888,6 +888,20 @@ class VoiceCallSessionTest {
         assertEquals("不认识的工具不交出去", listOf(DeskTools.CANCEL), calls)
     }
 
+    @Test fun `read-only get_current_screen bypasses requestGate while write tools stay gated`() = runTest {
+        val calls = mutableListOf<String>()
+        lateinit var h: Harness
+        h = harness(backgroundScope, clockNanos = { currentTime * 1_000_000L }, nowMillis = { currentTime }, connect = { h.rt }, onDeskCall = { _, name, _ -> calls += name })
+        runCurrent()
+        reachActive(h, this)
+        // 无用户说话转写时：只读看屏工具直接放行；写操作 dispatch_task 仍受 VoiceCallRequest 拦截回绝
+        h.rt.emit(VolcRealtimeEvent.FunctionCall("s1", DeskTools.GET_CURRENT_SCREEN, JsonObject(emptyMap())))
+        h.rt.emit(requestCall("w1", "帮我打开淘宝"))
+        runCurrent()
+        assertEquals(listOf(DeskTools.GET_CURRENT_SCREEN), calls)
+        assertEquals("rejected", h.rt.toolResults.single { it.first == "w1" }.second.getValue("status").jsonPrimitive.content)
+    }
+
     @Test fun `barge in interrupts speech but never cancels a desk task`() = runTest {
         val port = FakeDeskPort()
         val ledger = DeskLedger()

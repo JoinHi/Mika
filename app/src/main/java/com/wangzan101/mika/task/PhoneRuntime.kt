@@ -60,6 +60,8 @@ internal class PipInputImpl(
     private val endControlFn: () -> Deferred<Unit>,
     private val releaseControlFn: (ManualControl.Session) -> Unit,
     private val targetReady: suspend () -> Boolean,
+    /** 可选的触控活动监听（如常驻舞台空闲态滑屏防抖同步）；传入 MotionEvent 掩码动作。 */
+    private val onTouchActivity: ((maskedAction: Int) -> Unit)? = null,
 ) : PipInput {
     private data class Touch(
         val downTime: Long,
@@ -124,6 +126,7 @@ internal class PipInputImpl(
             )
             else -> touch
         }
+        onTouchActivity?.invoke(masked)
         true
     }
 
@@ -147,12 +150,12 @@ internal class PipInputImpl(
     }.getOrDefault(false)
 
     override suspend fun tap(version: Long, fx: Float, fy: Float) {
-        sendInput(version) {
+        if (sendInput(version) {
             shell.injectTap(
                 display.displayId,
                 scaleTouchToDisplay(fx, display.width).toInt(), scaleTouchToDisplay(fy, display.height).toInt(),
             )
-        }
+        }) onTouchActivity?.invoke(MotionEvent.ACTION_UP)
     }
 
     override suspend fun swipe(version: Long, points: List<Pair<Float, Float>>, durationMs: Long) {
@@ -160,7 +163,7 @@ internal class PipInputImpl(
             points.singleOrNull()?.let { (x, y) -> tap(version, x, y) }
             return
         }
-        sendInput(version) {
+        if (sendInput(version) {
             val width = display.width
             val height = display.height
             shell.injectStroke(
@@ -169,14 +172,14 @@ internal class PipInputImpl(
                 IntArray(points.size) { scaleTouchToDisplay(points[it].second, height).toInt() },
                 LongArray(points.size) { durationMs * it / (points.size - 1) },
             )
-        }
+        }) onTouchActivity?.invoke(MotionEvent.ACTION_UP)
     }
 
     override suspend fun back(version: Long) {
-        sendInput(version) {
+        if (sendInput(version) {
             cancelActiveTouch()
             shell.injectKey(display.displayId, KeyEvent.KEYCODE_BACK)
-        }
+        }) onTouchActivity?.invoke(MotionEvent.ACTION_UP)
     }
 
     private suspend fun sendInput(version: Long, send: suspend () -> Boolean): Boolean = withContext(Dispatchers.IO) {

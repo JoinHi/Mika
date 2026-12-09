@@ -632,8 +632,11 @@ private fun MikaRoot(
                 nav.reset()
             },
             liveRun = { id -> app.taskState.runs.value.firstOrNull { it.conversationId == id }?.runId?.value },
-            screens = app.taskState.screenConversations(app.appScope),
-            frames = { id -> app.taskState.runs.value.firstOrNull { it.conversationId == id }?.frames },
+            openStage = app.sharedStages::openSlot,
+            runState = app.chat.runState,
+            runStage = app.chat.runStage,
+            appLabel = app.chat.appLabel,
+            needOps = app.chat::deskNeedOps,
             meter = { ConversationStore.shared(context).meter(it) },
         )
     }

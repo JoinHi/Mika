@@ -257,6 +257,9 @@ internal suspend fun TaskRun.assembleTools(a: RunAssembly, m: RunModels, ph: Run
         miniapps = miniApps)
     dispatcher = tools
     tools.manualControl = manualControl
+    if (a.sharedStage?.hasPhoneDisplay == true) {
+        tools.expand(com.wangzan101.mika.core.cap.phone.PHONE)
+    }
     manualTargetNow = target@{
         if (stopPressed || job?.isActive != true || takeover?.handedOver == true) return@target null
         val frame = runState._frames.value ?: return@target null

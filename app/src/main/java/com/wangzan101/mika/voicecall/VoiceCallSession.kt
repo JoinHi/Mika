@@ -482,13 +482,22 @@ class VoiceCallSession(
         val words = event.arguments["words"] ?: return onDeskCall(event.callId, event.name, event.arguments)
         val utterance = (words as? JsonPrimitive)?.takeIf { it.isString }?.content.orEmpty()
         when (val decision = requestGate.offer(event.callId, utterance)) {
-            is VoiceCallDecision.Accept ->
+            is VoiceCallDecision.Accept -> {
+                if (BuildConfig.DEBUG) runCatching {
+                    Log.d("MikaRealtime", "gate accept tool=${event.name} callId=${event.callId}")
+                }
                 onDeskCall(event.callId, event.name, JsonObject(event.arguments + ("words" to JsonPrimitive(decision.text))))
-            VoiceCallDecision.Reject -> realtime.sendToolResult(event.callId, buildJsonObject {
-                put("status", "rejected")
-                put("reason", "words_not_verified")
-                put("next", "Do not act on this. Only if the user says it again as a new utterance, call the tool once more with their words; the retry must use the new call_id.")
-            })
+            }
+            VoiceCallDecision.Reject -> {
+                if (BuildConfig.DEBUG) runCatching {
+                    Log.w("MikaRealtime", "gate reject tool=${event.name} callId=${event.callId} reason=words_not_verified")
+                }
+                realtime.sendToolResult(event.callId, buildJsonObject {
+                    put("status", "rejected")
+                    put("reason", "words_not_verified")
+                    put("next", "Do not act on this. Only if the user says it again as a new utterance, call the tool once more with their words; the retry must use the new call_id.")
+                })
+            }
         }
     }
 

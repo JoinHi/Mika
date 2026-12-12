@@ -1,5 +1,7 @@
 package com.wangzan101.mika.core.frontdesk
 
+import com.wangzan101.mika.core.screen.uistate.Hant
+
 /**
  * 前台工具里用户原话(words)的核对,由入口(聊天页、通话)给。前台给的那段只用来核对:落在用户亲口说过的哪一句里,
  * 交给后台的就是那一整句——摘片段改不了用户的意思(「不要删除那些照片」摘成「删除那些照片」也还是交整句)。
@@ -23,6 +25,10 @@ interface DeskWords {
         /** 复述里至少这么大比例的相邻两字要在用户那句里出现过,才算说的是这句。 */
         const val MIN_SHARED = 0.6
 
+        /** 繁简等字形折合钩子：默认用内置词表 [Hant.fold]，Android 10+ 宿主可注入系统 ICU 完整繁简表。 */
+        @Volatile
+        var foldScript: (String) -> String = Hant::fold
+
         /**
          * 前台给的 [fragment] 是不是在复述用户这句 [sentence]:两边先 [normalize],是子串直接算;否则看复述里相邻两字
          * (字符二元组)有多大比例在原句里出现过,不低于 [MIN_SHARED] 就算。
@@ -45,13 +51,14 @@ interface DeskWords {
          * (全角数字、中文数字「七」「十二」「两」「一百零五」)。
          */
         fun normalize(text: String): String {
-            val out = StringBuilder(text.length)
+            val folded = foldScript(text)
+            val out = StringBuilder(folded.length)
             val run = StringBuilder()
             fun flush() {
                 if (run.isNotEmpty()) out.append(chineseNumber(run))
                 run.setLength(0)
             }
-            for (c in text.lowercase()) {
+            for (c in folded.lowercase()) {
                 when {
                     c in CN_DIGITS || c in CN_UNITS -> run.append(c)
                     c.isDigit() -> { flush(); out.append('0' + c.digitToInt()) }

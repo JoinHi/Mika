@@ -806,6 +806,24 @@ class MikaApp : Application(), WebOwner, SandboxOwner, TaskEnvironment.Owner, Ph
         }
         // 界面以外的文字(通知、服务、悬浮胶囊)按 App 语言取
         t.step("app language") { AppLanguage.applyDefaultLocale(this) }
+        // Android 10+ 使用系统内置 Unicode CLDR 繁简转换器，解决 Gemini 等语音转写返回繁体而模型工具参数给简体时的门禁误拒
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val icuLock = Any()
+            var transliterator: android.icu.text.Transliterator? = null
+            var failed = false
+            com.wangzan101.mika.core.frontdesk.DeskWords.foldScript = { text ->
+                if (text.none { it.code >= 0x4E00 }) text
+                else synchronized(icuLock) {
+                    if (!failed && transliterator == null) {
+                        transliterator = runCatching {
+                            android.icu.text.Transliterator.getInstance("Traditional-Simplified")
+                        }.onFailure { failed = true }.getOrNull()
+                    }
+                    transliterator?.let { runCatching { it.transliterate(text) }.getOrNull() }
+                        ?: com.wangzan101.mika.core.screen.uistate.Hant.fold(text)
+                }
+            }
+        }
         UiText.source = ResourceTexts { AppLanguage.resources(this) }
         // core 的任务失败、停止原因按失败码取当前语言的文案
         com.wangzan101.mika.core.agent.FailureTexts.localized = { com.wangzan101.mika.task.failureText(it) }

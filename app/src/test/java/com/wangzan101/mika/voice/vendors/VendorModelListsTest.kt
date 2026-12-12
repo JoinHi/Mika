@@ -29,16 +29,18 @@ class VendorModelListsTest {
         assertEquals(emptySet<VoiceCapability>(), VendorModelLists.groqCaps("llama-3.3-70b-versatile"))
     }
 
-    @Test fun `gemini drops what cannot generate content and splits speak from listen`() {
+    @Test fun `gemini drops what cannot generate content and splits speak listen and live realtime`() {
         val models = VendorModelLists.gemini(j("""{"models":[
             {"name":"models/gemini-2.5-flash","displayName":"Gemini 2.5 Flash","supportedGenerationMethods":["generateContent","countTokens"]},
             {"name":"models/gemini-3.8-flash-tts","supportedGenerationMethods":["generateContent"]},
+            {"name":"models/gemini-2.5-flash-native-audio-preview-12-2025","displayName":"Gemini Live","supportedGenerationMethods":["bidiGenerateContent"]},
             {"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]},
             {"name":"models/gemma-3-27b-it","supportedGenerationMethods":["generateContent"]}]}""")).associateBy { it.id }
-        assertEquals(setOf("gemini-2.5-flash", "gemini-3.8-flash-tts", "gemma-3-27b-it"), models.keys)
+        assertEquals(setOf("gemini-2.5-flash", "gemini-3.8-flash-tts", "gemini-2.5-flash-native-audio-preview-12-2025", "gemma-3-27b-it"), models.keys)
         assertEquals("Gemini 2.5 Flash", models["gemini-2.5-flash"]?.name)
         assertEquals(STT, models["gemini-2.5-flash"]?.caps)
         assertEquals(TTS, models["gemini-3.8-flash-tts"]?.caps)
+        assertEquals(setOf(VoiceCapability.REALTIME), models["gemini-2.5-flash-native-audio-preview-12-2025"]?.caps)
         assertEquals(emptySet<VoiceCapability>(), models["gemma-3-27b-it"]?.caps)
         assertEquals(listOf("Kore", "Puck"), VendorModelLists.geminiVoices(j("""{"voices":[{"name":"voices/Kore"},{"voiceName":"Puck"}]}""")))
     }

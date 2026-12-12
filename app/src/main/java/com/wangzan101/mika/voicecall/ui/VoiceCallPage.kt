@@ -978,16 +978,24 @@ private fun VoiceCallStageView(
     val soundOn by stage.soundOn.collectAsState()
     val emptyControl = remember { MutableStateFlow(ManualControl.State.Automatic) }
     val controlState by (pipInput?.controlState ?: emptyControl).collectAsState()
-    val isManual = controlState == ManualControl.State.Manual
-    val isRequesting = controlState == ManualControl.State.Requesting
-
     var activeSession by remember(pipInput) { mutableStateOf<ManualControl.Session?>(null) }
+    var takingOver by remember(pipInput) { mutableStateOf(false) }
     var handingBack by remember(pipInput) { mutableStateOf(false) }
+    val isRequesting = controlState == ManualControl.State.Requesting || takingOver
+    val isManual = controlState == ManualControl.State.Manual && !isRequesting && !handingBack
+
+    // 若外部（如通知栏「继续」）已把控制权交回自动态，同步清掉本地 session，避免后续无法再次接管
+    LaunchedEffect(controlState, takingOver) {
+        if (controlState == ManualControl.State.Automatic && !takingOver) {
+            activeSession = null
+        }
+    }
 
     fun requestTakeOver(input: PipInput) {
         if (activeSession != null || isRequesting || handingBack) return
         val session = ManualControl.Session()
         activeSession = session
+        takingOver = true
         scope.launch {
             val ok = try {
                 input.beginControl(session)
@@ -995,6 +1003,8 @@ private fun VoiceCallStageView(
                 throw e
             } catch (_: Exception) {
                 false
+            } finally {
+                if (activeSession === session) takingOver = false
             }
             if (!ok && activeSession === session) {
                 activeSession = null
@@ -1056,7 +1066,7 @@ private fun VoiceCallStageView(
             val borderWidth = if (hasNeed || (runningOnStage && isManual)) 1.6.dp else 1.dp
             val touchModifier = when {
                 pipInput != null && isManual -> Modifier.virtualScreenTouch(pipInput!!)
-                pipInput != null && runningOnStage && !isRequesting -> Modifier.pointerInput(pipInput) {
+                pipInput != null && runningOnStage && !isRequesting && !handingBack -> Modifier.pointerInput(pipInput, "stage-takeover") {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         down.consume()
@@ -1071,17 +1081,19 @@ private fun VoiceCallStageView(
                     .background(c.surface, shape)
                     .border(borderWidth, borderColor, shape)
                     .clipToBounds()
-                    .testTag("voicecall-stage-viewport")
-                    .then(touchModifier),
+                    .testTag("voicecall-stage-viewport"),
                 contentAlignment = Alignment.Center,
             ) {
-                val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-                Image(
-                    imageBitmap,
-                    stringResource(R.string.pip_screen),
-                    Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Fit,
-                )
+                // 触控层仅包住虚拟屏画布，与右下浮层按钮平级，避免点按钮向虚拟屏泄漏触点
+                Box(Modifier.fillMaxSize().then(touchModifier)) {
+                    val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
+                    Image(
+                        imageBitmap,
+                        stringResource(R.string.pip_screen),
+                        Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
                 if (runningOnStage && isRequesting) {
                     Text(
                         stringResource(R.string.screen_control_wait),

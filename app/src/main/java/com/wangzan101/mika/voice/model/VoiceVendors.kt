@@ -3,6 +3,7 @@ package com.wangzan101.mika.voice.model
 import com.wangzan101.mika.calls.OpenAiCallProtocol
 import com.wangzan101.mika.calls.VolcRealtimeConfig
 import com.wangzan101.mika.calls.VolcRealtimeProtocol
+import com.wangzan101.mika.core.live.GeminiLiveProtocol
 import com.wangzan101.mika.settings.Provider
 import com.wangzan101.mika.settings.ProviderConfig
 import com.wangzan101.mika.voice.BailianProtocol
@@ -109,6 +110,7 @@ object VoiceVendors {
     const val OPENAI_REALTIME = "gpt-realtime-2.1"
     const val GEMINI_STT = "gemini-2.5-flash"
     val GEMINI_TTS = listOf("gemini-3.8-flash-tts" to "Gemini 3.8 Flash TTS", "gemini-3.8-flash-lite-tts" to "Gemini 3.8 Flash Lite TTS")
+    const val GEMINI_REALTIME = GeminiLiveProtocol.DEFAULT_MODEL
 
     /** MiMo TTS built-in voices; `mimo_default` is 冰糖 on the China cluster and Mia elsewhere. */
     val MIMO_VOICES = listOf("mimo_default", "冰糖", "茉莉", "苏打", "白桦", "Mia", "Chloe", "Milo", "Dean")
@@ -283,7 +285,16 @@ object VoiceVendors {
         listOf(stt(s, GEMINI_STT, "Gemini 2.5 Flash", SttBinding(SttProtocol.GeminiInline, endpoint = GEMINI_BASE))) +
             GEMINI_TTS.map { (id, name) ->
                 tts(s, id, name, TtsBinding(TtsProtocol.GeminiTts, GEMINI_BASE, voice = "Kore"))
-            }
+            } + VoiceModel(
+                s,
+                GEMINI_REALTIME,
+                "Gemini 2.5 Flash Live",
+                realtime = RealtimeBinding(
+                    RealtimeProtocol.GeminiLive,
+                    GeminiLiveProtocol.DEFAULT_ENDPOINT,
+                    GeminiLiveProtocol.DEFAULT_VOICE,
+                ),
+            )
     }
 
     // 系统音色写作「模型:名字」,派生出来的说话模型换成它自己的前缀

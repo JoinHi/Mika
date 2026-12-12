@@ -2,6 +2,7 @@ package com.wangzan101.mika.calls
 
 import android.content.Context
 import android.os.Build
+import com.wangzan101.mika.core.live.GeminiLiveProtocol
 import com.wangzan101.mika.settings.KeyCipher
 import java.util.Base64
 import com.wangzan101.mika.settings.KeystoreKeyCipher
@@ -19,11 +20,12 @@ import java.util.UUID
 enum class CallVoiceProtocol {
     VOLC_DUPLEX,
     OPENAI_REALTIME,
+    GEMINI_LIVE,
     ;
 
-    /** The in-app call needs a bidirectional realtime dialogue with tool calls; both protocols carry one. */
+    /** The in-app call needs a bidirectional realtime dialogue with tool calls; all realtime protocols carry one. */
     val supportsInAppCall: Boolean get() = when (this) {
-        VOLC_DUPLEX, OPENAI_REALTIME -> true
+        VOLC_DUPLEX, OPENAI_REALTIME, GEMINI_LIVE -> true
     }
 }
 
@@ -113,11 +115,16 @@ class CallVoiceProfileStore internal constructor(
         val id = profile.id.ifBlank(newId)
         val existing = stored.profiles.firstOrNull { it.id == id }
         requireCall(existing == null || existing.protocol == profile.protocol) { CallMsg.NEW_PROFILE_FOR_PROVIDER() }
-        if (profile.protocol == CallVoiceProtocol.OPENAI_REALTIME) {
+        if (profile.protocol == CallVoiceProtocol.OPENAI_REALTIME || profile.protocol == CallVoiceProtocol.GEMINI_LIVE) {
             requireCall(credentials == null || credentials.apiKey.isNotBlank()) { CallMsg.OPENAI_KEY_REQUIRED() }
         }
+        val defaultSpeaker = when (profile.protocol) {
+            CallVoiceProtocol.OPENAI_REALTIME -> OpenAiCallProtocol.VOICE
+            CallVoiceProtocol.GEMINI_LIVE -> GeminiLiveProtocol.DEFAULT_VOICE
+            CallVoiceProtocol.VOLC_DUPLEX -> VolcRealtimeConfig.DEFAULT_SPEAKER
+        }
         val normalized = profile.copy(id = id, name = profile.name.trim(), endpoint = profile.endpoint.trim(),
-            model = profile.model.trim(), speaker = profile.speaker.trim().ifBlank { if (profile.protocol == CallVoiceProtocol.OPENAI_REALTIME) OpenAiCallProtocol.VOICE else VolcRealtimeConfig.DEFAULT_SPEAKER })
+            model = profile.model.trim(), speaker = profile.speaker.trim().ifBlank { defaultSpeaker })
         validate(normalized)
         requireCall(stored.profiles.size < CallVoiceProfile.MAX_PROFILES || existing != null) { CallMsg.PROFILES_MAX(CallVoiceProfile.MAX_PROFILES) }
         val serviceChanged = existing != null && (existing.protocol != normalized.protocol || existing.endpoint != normalized.endpoint || existing.model != normalized.model)

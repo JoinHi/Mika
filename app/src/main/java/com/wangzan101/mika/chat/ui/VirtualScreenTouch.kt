@@ -480,7 +480,7 @@ internal fun Modifier.virtualScreenTouch(input: PipInput): Modifier {
         }
     }
 
-    return this.pointerInput(input) {
+    return this.pointerInput(input, "virtual-screen-touch") {
         coroutineScope {
             val channel = Channel<TouchEventPacket>(Channel.UNLIMITED)
             val worker = launch(Dispatchers.IO) {

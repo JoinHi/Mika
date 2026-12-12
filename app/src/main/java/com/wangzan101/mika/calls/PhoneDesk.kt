@@ -251,7 +251,8 @@ class PhoneDesk(
          * 这条通话能不能把提示交给模型、让它接着说:标准通话(记进模型历史的一轮)和能加 system 文字项的实时协议(加一项再请它回话)能;
          * 双工对话协议能交给模型的文字只有照念的 speech_text_buffer,不能。和各会话的 sendCue 保持一致。
          */
-        fun canCue(standard: Boolean, protocol: CallVoiceProtocol): Boolean = standard || protocol == CallVoiceProtocol.OPENAI_REALTIME
+        fun canCue(standard: Boolean, protocol: CallVoiceProtocol): Boolean =
+            standard || protocol == CallVoiceProtocol.OPENAI_REALTIME || protocol == CallVoiceProtocol.GEMINI_LIVE
 
         /** 能收提示的通话:回复会自己送到。 */
         const val RELAY_BY_CUE = "主人的回复会以「[Mika 给你的提示…]」开头的提示送到你这里：用你自己的话转告对方，不要照念提示。"

@@ -13,8 +13,10 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wangzan101.mika.ChineseUi
@@ -250,9 +252,12 @@ class VoiceCallPageTest {
     private class FakePipInput(initial: ManualControl.State = ManualControl.State.Manual) : PipInput {
         override val controlState = MutableStateFlow(initial)
         override val controlVersion: Long = 1L
+        var beginControlCount = 0
         var endControlCount = 0
         var backCount = 0
+        val injectedActions = java.util.concurrent.CopyOnWriteArrayList<Int>()
         override suspend fun beginControl(session: ManualControl.Session): Boolean {
+            beginControlCount++
             controlState.value = ManualControl.State.Manual
             return true
         }
@@ -270,7 +275,10 @@ class VoiceCallPageTest {
         override suspend fun injectTouch(
             version: Long, action: Int, downTime: Long, eventTime: Long,
             pointerIds: IntArray, normXs: FloatArray, normYs: FloatArray,
-        ) = true
+        ): Boolean {
+            injectedActions += action
+            return true
+        }
         override suspend fun cancelTouch(version: Long, downTime: Long) {}
         override fun onInteractiveChanged(interactive: Boolean) {}
     }
@@ -441,6 +449,46 @@ class VoiceCallPageTest {
         fakeStage.runningOnStage.value = false
         flow.value = TaskState.Succeeded("开好了")
         compose.onNodeWithTag("voicecall-stage-viewport").assertIsDisplayed()
+        call.session.end(EndReason.Hangup)
+    }
+
+    @Test fun stageTakeOverFromAutomaticTransitionsToLiveTouchAndIsolatesOverlayButtons() {
+        val flow = MutableStateFlow<TaskState>(TaskState.Running(1, "open_app", narration = "正在打开淘宝"))
+        val call = Call(mapOf("t1" to flow), connect = { rt })
+        val fakeStage = FakeStageHandle()
+        val fakePip = FakePipInput(ManualControl.State.Automatic)
+        show(call, stage = fakeStage)
+        reachActive(call)
+
+        fakeStage.frame.value = android.graphics.Bitmap.createBitmap(90, 160, android.graphics.Bitmap.Config.ARGB_8888)
+        fakeStage.pipInput.value = fakePip
+        fakeStage.runningOnStage.value = true
+        fakeStage.activeKind.value = StageKind.Phone
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("voicecall-stage-viewport").fetchSemanticsNodes().isNotEmpty() }
+
+        // 1) 自动态首次点击画布：接管成功（同步切入 Manual），浮出「继续 Mika」按钮
+        compose.onNodeWithTag("voicecall-stage-viewport").performTouchInput { click(center) }
+        compose.waitUntil(5_000) { fakePip.beginControlCount == 1 && compose.onAllNodesWithTag("voicecall-stage-resume").fetchSemanticsNodes().isNotEmpty() }
+
+        // 2) 接管后在同一 PipInput 上继续点击画布：必须切到 virtualScreenTouch 并实际注入触摸，不能被旧接管手势吞掉
+        compose.onNodeWithTag("voicecall-stage-viewport").performTouchInput { click(center) }
+        compose.waitUntil(5_000) { fakePip.injectedActions.contains(android.view.MotionEvent.ACTION_UP) }
+
+        // 3) 点右下浮层按钮（返回/声音）不向虚拟屏画布泄漏触摸
+        val injectedBeforeOverlay = fakePip.injectedActions.size
+        compose.onNodeWithTag("voicecall-stage-back").performClick()
+        compose.waitUntil(5_000) { fakePip.backCount == 1 }
+        compose.onNodeWithTag("voicecall-stage-sound").performClick()
+        assertEquals(1, fakeStage.soundToggles)
+        compose.waitForIdle()
+        assertEquals(injectedBeforeOverlay, fakePip.injectedActions.size)
+
+        // 4) 外部交回自动态（如通知栏「继续」）后，再次点画布仍可重新接管并继续操控
+        fakePip.controlState.value = ManualControl.State.Automatic
+        compose.waitUntil(5_000) { compose.onAllNodesWithTag("voicecall-stage-resume").fetchSemanticsNodes().isEmpty() }
+        compose.onNodeWithTag("voicecall-stage-viewport").performTouchInput { click(center) }
+        compose.waitUntil(5_000) { fakePip.beginControlCount == 2 && compose.onAllNodesWithTag("voicecall-stage-resume").fetchSemanticsNodes().isNotEmpty() }
+
         call.session.end(EndReason.Hangup)
     }
 

@@ -26,6 +26,10 @@ class DeskWordsTest {
         // 省略、多了个代词
         assertTrue(DeskWords.matches("Schick die Rechnung an Max", "Schick mir die Rechnung an Max"))
         assertTrue(DeskWords.matches("帮我把明天的会议推迟到下午三点", "把明天的会议推迟到下午3点"))
+        // 繁简差异（如 Gemini 转写输出繁体、工具参数给简体）
+        assertTrue(DeskWords.matches("打開淘寶。", "打开淘宝"))
+        assertTrue(DeskWords.matches("幫我關閉鬧鐘", "帮我关闭闹钟"))
+        assertTrue(DeskWords.matches("明天兩點叫我", "明天2点叫我"))
     }
 
     @Test

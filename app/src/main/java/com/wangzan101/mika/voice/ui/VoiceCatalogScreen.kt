@@ -981,9 +981,8 @@ private fun vendorProtocolName(name: String): String? = when (name) {
 }
 
 @Composable
-private fun realtimeProtocolLabel(protocol: RealtimeProtocol): String = stringResource(
-    when (protocol) {
-        RealtimeProtocol.VolcDuplex -> R.string.voice_catalog_protocol_realtime_volc_duplex
-        RealtimeProtocol.OpenAiRealtime -> R.string.voice_catalog_protocol_realtime_openai_realtime
-    },
-)
+private fun realtimeProtocolLabel(protocol: RealtimeProtocol): String = when (protocol) {
+    RealtimeProtocol.VolcDuplex -> stringResource(R.string.voice_catalog_protocol_realtime_volc_duplex)
+    RealtimeProtocol.OpenAiRealtime -> stringResource(R.string.voice_catalog_protocol_realtime_openai_realtime)
+    RealtimeProtocol.GeminiLive -> "Gemini Live"
+}

@@ -45,9 +45,13 @@ class OpenAiCallProtocolTest {
     }
 
     @Test fun openAiStringErrorCodesUseTheExistingCredentialAndQuotaMessages() {
-        fun kind(code: String) = OpenAiCallProtocol.errorKind(buildJsonObject { put("code", code) })
+        fun kind(code: String, type: String? = null) = OpenAiCallProtocol.errorKind(buildJsonObject {
+            put("code", code)
+            type?.let { put("type", it) }
+        })
         assertEquals(VolcRealtimeException.Kind.AUTH, kind("invalid_api_key"))
         assertEquals(VolcRealtimeException.Kind.RATE_LIMITED, kind("insufficient_quota"))
+        assertEquals(VolcRealtimeException.Kind.RATE_LIMITED, kind("credit_balance_exhausted", "insufficient_quota"))
         assertEquals(VolcRealtimeException.Kind.PROVIDER, kind("unknown"))
     }
 

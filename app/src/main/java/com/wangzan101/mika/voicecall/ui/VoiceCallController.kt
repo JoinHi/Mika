@@ -25,6 +25,7 @@ import com.wangzan101.mika.R
 import com.wangzan101.mika.calls.CallRealtimeSession
 import com.wangzan101.mika.calls.CallVoiceProfile
 import com.wangzan101.mika.calls.CallVoiceProtocol
+import com.wangzan101.mika.calls.GeminiCallRealtimeClient
 import com.wangzan101.mika.calls.VolcRealtimeClient
 import com.wangzan101.mika.calls.VolcRealtimeConfig
 import com.wangzan101.mika.calls.VolcRealtimeCredentials
@@ -364,18 +365,23 @@ class VoiceCallController(
                 // 实时模型没有每轮的背景附注:开场时把任务板和相关记忆放进说明(记忆按这条会话最近一句用户原话检索一次),
                 // 之后的变化由前台汇报念给它听。
                 val board = deps.desks.background(conversation).opening(deps.turns(conversation)).orEmpty().take(MAX_OPENING_BOARD_CHARS)
-                VolcRealtimeClient(endpoint = profile.endpoint).connect(
-                    credentials,
-                    VolcRealtimeConfig(
-                        systemPrompt = board,
-                        speaker = profile.speaker,
-                        model = profile.model,
-                        agentTools = true,
-                        screenVisionTool = profile.protocol == CallVoiceProtocol.OPENAI_REALTIME && stageHandle != null,
-                        protocol = profile.protocol,
-                        deskPersona = deps.persona(),
-                    ),
-                ).also { currentRealtime = it }
+                val supportsVision = (profile.protocol == CallVoiceProtocol.OPENAI_REALTIME ||
+                    profile.protocol == CallVoiceProtocol.GEMINI_LIVE) && stageHandle != null
+                val cfg = VolcRealtimeConfig(
+                    systemPrompt = board,
+                    speaker = profile.speaker,
+                    model = profile.model,
+                    agentTools = true,
+                    screenVisionTool = supportsVision,
+                    protocol = profile.protocol,
+                    deskPersona = deps.persona(),
+                )
+                val rt = when (profile.protocol) {
+                    CallVoiceProtocol.GEMINI_LIVE -> GeminiCallRealtimeClient(endpoint = profile.endpoint).connect(credentials, cfg)
+                    CallVoiceProtocol.VOLC_DUPLEX, CallVoiceProtocol.OPENAI_REALTIME ->
+                        VolcRealtimeClient(endpoint = profile.endpoint).connect(credentials, cfg)
+                }
+                rt.also { currentRealtime = it }
             },
             greeting = tr(R.string.voicecall_greeting),
             echoWindow = echoWindow,

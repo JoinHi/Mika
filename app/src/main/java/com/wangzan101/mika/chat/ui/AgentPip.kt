@@ -556,7 +556,7 @@ private fun PipWindow(
                         Modifier.size(fit.first, fit.second).testTag("pip-frame")
                             .then(when {
                                 operateInput != null -> Modifier.virtualScreenTouch(operateInput)
-                                touchToTakeOver != null -> Modifier.pointerInput(touchToTakeOver) {
+                                touchToTakeOver != null -> Modifier.pointerInput(touchToTakeOver, "pip-takeover") {
                                     awaitEachGesture { awaitFirstDown().consume(); requestControl(touchToTakeOver) }
                                 }
                                 else -> Modifier

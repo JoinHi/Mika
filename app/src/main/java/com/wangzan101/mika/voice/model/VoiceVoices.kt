@@ -1,6 +1,7 @@
 package com.wangzan101.mika.voice.model
 
 import com.wangzan101.mika.calls.OpenAiCallProtocol
+import com.wangzan101.mika.core.live.GeminiLiveProtocol
 
 /**
  * Voices each protocol offers, so pages show a list instead of a free-text voice id.
@@ -47,6 +48,7 @@ object VoiceVoices {
             "zh_male_xiaotian_jupiter_bigtts",
         )
         RealtimeProtocol.OpenAiRealtime -> OpenAiCallProtocol.SPEECH_VOICES
+        RealtimeProtocol.GeminiLive -> GeminiLiveProtocol.VOICES
     }
 
     /** [known] with [current] in front when it is set and not one of them. */

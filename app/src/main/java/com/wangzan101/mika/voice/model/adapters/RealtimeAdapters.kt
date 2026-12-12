@@ -10,6 +10,7 @@ import com.wangzan101.mika.calls.VolcRealtimeConfig
 import com.wangzan101.mika.calls.VolcRealtimeCredentials
 import com.wangzan101.mika.calls.VolcRealtimeEvent
 import com.wangzan101.mika.calls.VolcRealtimeProtocol
+import com.wangzan101.mika.core.live.GeminiLiveProtocol
 import com.wangzan101.mika.voice.model.RealtimeBinding
 import com.wangzan101.mika.voice.model.RealtimeProtocol
 import com.wangzan101.mika.voice.model.ResolvedVoiceModel
@@ -42,6 +43,14 @@ class OpenAiRealtimeAdapter(
         ConfiguredRealtimeProvider(model, model.realtimeBinding(protocol), delegate)
 }
 
+class GeminiLiveRealtimeAdapter(
+    private val delegate: CallRealtimeProvider = ProfileRealtimeProvider(),
+) : RealtimeAdapter {
+    override val protocol = RealtimeProtocol.GeminiLive
+    override fun create(model: ResolvedVoiceModel): CallRealtimeProvider =
+        ConfiguredRealtimeProvider(model, model.realtimeBinding(protocol), delegate)
+}
+
 private class CategorizedRealtimeSession(
     private val delegate: CallRealtimeSession,
 ) : CallRealtimeSession by delegate {
@@ -57,16 +66,19 @@ private class CategorizedRealtimeSession(
 internal fun RealtimeBinding.callProtocol(): CallVoiceProtocol = when (protocol) {
     RealtimeProtocol.VolcDuplex -> CallVoiceProtocol.VOLC_DUPLEX
     RealtimeProtocol.OpenAiRealtime -> CallVoiceProtocol.OPENAI_REALTIME
+    RealtimeProtocol.GeminiLive -> CallVoiceProtocol.GEMINI_LIVE
 }
 
 internal fun RealtimeBinding.defaultEndpoint(): String = when (protocol) {
     RealtimeProtocol.VolcDuplex -> VolcRealtimeProtocol.ENDPOINT
     RealtimeProtocol.OpenAiRealtime -> OpenAiCallProtocol.ENDPOINT
+    RealtimeProtocol.GeminiLive -> GeminiLiveProtocol.DEFAULT_ENDPOINT
 }
 
 internal fun RealtimeBinding.defaultSpeaker(): String = when (protocol) {
     RealtimeProtocol.VolcDuplex -> VolcRealtimeConfig.DEFAULT_SPEAKER
     RealtimeProtocol.OpenAiRealtime -> OpenAiCallProtocol.VOICE
+    RealtimeProtocol.GeminiLive -> GeminiLiveProtocol.DEFAULT_VOICE
 }
 
 /** The display/connection profile for a Realtime model; secrets never pass through it. */
@@ -98,7 +110,10 @@ private class ConfiguredRealtimeProvider(
     }
 
     init {
-        if (!credentials.valid || (binding.protocol == RealtimeProtocol.OpenAiRealtime && resolved.account.credentials.apiKey.isBlank())) {
+        if (!credentials.valid ||
+            ((binding.protocol == RealtimeProtocol.OpenAiRealtime || binding.protocol == RealtimeProtocol.GeminiLive) &&
+                resolved.account.credentials.apiKey.isBlank())
+        ) {
             throw VoiceModelError.MissingCredentials()
         }
     }

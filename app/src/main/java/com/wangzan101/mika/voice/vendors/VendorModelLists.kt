@@ -110,14 +110,20 @@ internal object VendorModelLists {
     fun gemini(root: JsonElement): List<ListedModel> = entries(root).mapNotNull { model ->
         val id = model.first("name")?.removePrefix("models/") ?: return@mapNotNull null
         val methods = model["supportedGenerationMethods"].strings()
-        // 只能 embed / predict 的模型走不了 generateContent,这是服务商自己说的,不是猜
-        if (methods.isNotEmpty() && "generateContent" !in methods) return@mapNotNull null
+        val hasBidi = methods.any { it.equals("bidiGenerateContent", ignoreCase = true) }
+        val hasGenerate = methods.isEmpty() || "generateContent" in methods
+        // 只能 embed / predict 的模型走不了 generateContent 或 bidiGenerateContent,这是服务商自己说的,不是猜
+        if (!hasBidi && !hasGenerate) return@mapNotNull null
         val n = id.lowercase()
-        val caps = when {
-            "tts" in n -> TTS
-            "image" in n || n.startsWith("gemma") || "embedding" in n -> emptySet()
-            n.startsWith("gemini") -> STT
-            else -> emptySet()
+        val caps = buildSet {
+            if (hasBidi && ("native-audio" in n || "live" in n || !hasGenerate)) add(VoiceCapability.REALTIME)
+            if (hasGenerate) {
+                when {
+                    "tts" in n -> add(VoiceCapability.TTS)
+                    "image" in n || n.startsWith("gemma") || "embedding" in n -> Unit
+                    n.startsWith("gemini") -> add(VoiceCapability.STT)
+                }
+            }
         }
         ListedModel(id, model.first("displayName") ?: id, caps)
     }

@@ -195,6 +195,7 @@ class LegacyVoiceMigration(
                         protocol = when (profile.protocol) {
                             CallVoiceProtocol.VOLC_DUPLEX -> RealtimeProtocol.VolcDuplex
                             CallVoiceProtocol.OPENAI_REALTIME -> RealtimeProtocol.OpenAiRealtime
+                            CallVoiceProtocol.GEMINI_LIVE -> RealtimeProtocol.GeminiLive
                         },
                         endpoint = profile.endpoint,
                         speaker = profile.speaker,

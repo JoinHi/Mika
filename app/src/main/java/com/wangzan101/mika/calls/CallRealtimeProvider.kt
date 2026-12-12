@@ -81,6 +81,11 @@ class ProfileRealtimeProvider : CallRealtimeProvider {
         enablePhoneDtmf: Boolean,
         languageTag: String?,
     ): CallRealtimeSession {
-        return VolcRealtimeClient(endpoint = profile.endpoint).connect(credentials, config(profile, systemPrompt, enablePhoneDtmf, languageTag))
+        val cfg = config(profile, systemPrompt, enablePhoneDtmf, languageTag)
+        return when (profile.protocol) {
+            CallVoiceProtocol.GEMINI_LIVE -> GeminiCallRealtimeClient(endpoint = profile.endpoint).connect(credentials, cfg)
+            CallVoiceProtocol.VOLC_DUPLEX, CallVoiceProtocol.OPENAI_REALTIME ->
+                VolcRealtimeClient(endpoint = profile.endpoint).connect(credentials, cfg)
+        }
     }
 }

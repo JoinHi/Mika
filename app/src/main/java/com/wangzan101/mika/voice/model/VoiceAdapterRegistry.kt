@@ -5,6 +5,7 @@ import com.wangzan101.mika.voice.model.adapters.AndroidSystemTtsAdapter
 import com.wangzan101.mika.voice.model.adapters.BailianSttAdapter
 import com.wangzan101.mika.voice.model.adapters.DoubaoSttAdapter
 import com.wangzan101.mika.voice.model.adapters.FunAsrSttAdapter
+import com.wangzan101.mika.voice.model.adapters.GeminiLiveRealtimeAdapter
 import com.wangzan101.mika.voice.model.adapters.GeminiTtsAdapter
 import com.wangzan101.mika.voice.model.adapters.OpenAiRealtimeAdapter
 import com.wangzan101.mika.voice.model.adapters.OpenAiRealtimeSpeechTtsAdapter
@@ -28,6 +29,7 @@ class VoiceAdapterRegistry(
     realtimeAdapters: List<RealtimeAdapter> = listOf(
         VolcDuplexRealtimeAdapter(),
         OpenAiRealtimeAdapter(),
+        GeminiLiveRealtimeAdapter(),
     ),
 ) {
     private val stt = sttAdapters.associateBy { it.protocol }

@@ -114,7 +114,7 @@ internal object OpenAiCallProtocol {
         ).filter { it.isNotBlank() }.joinToString("\n\n")
     } else config.systemPrompt
 
-    private const val SCREEN_VISION_INSTRUCTIONS =
+    internal const val SCREEN_VISION_INSTRUCTIONS =
         "During this voice call, app operations stay open on a persistent virtual screen that both you and the user can keep using. " +
             "Decide on every turn whether you need to see the current virtual screen: whenever the user asks what is on the page, " +
             "asks about items, prices, text, layout, task progress on screen, or follows up after scrolling or touching the virtual screen, " +
@@ -122,10 +122,15 @@ internal object OpenAiCallProtocol {
             "If it reports no_screen_open, no app is open on the virtual screen yet — use dispatch_task if the user wants you to open one. " +
             "If it reports screen_restricted, tell the user plainly that the current page is protected by privacy settings and cannot be viewed."
 
-    fun errorKind(error: JsonObject?): VolcRealtimeException.Kind = when (error?.string("code")) {
-        "invalid_api_key", "insufficient_permissions" -> VolcRealtimeException.Kind.AUTH
-        "rate_limit_exceeded", "insufficient_quota" -> VolcRealtimeException.Kind.RATE_LIMITED
-        else -> VolcRealtimeException.Kind.PROVIDER
+    fun errorKind(error: JsonObject?): VolcRealtimeException.Kind {
+        val code = error?.string("code")
+        val type = error?.string("type")
+        return when {
+            code == "invalid_api_key" || code == "insufficient_permissions" -> VolcRealtimeException.Kind.AUTH
+            code == "rate_limit_exceeded" || code == "insufficient_quota" || code == "credit_balance_exhausted" ||
+                type == "insufficient_quota" -> VolcRealtimeException.Kind.RATE_LIMITED
+            else -> VolcRealtimeException.Kind.PROVIDER
+        }
     }
 
     fun truncate(itemId: String, index: Int, playedMs: Int) = buildJsonObject {
@@ -208,7 +213,10 @@ internal object OpenAiCallProtocol {
     fun isImageUnsupportedError(error: JsonObject?, pendingImageItemId: String?): Boolean {
         if (error == null) return false
         val code = error.string("code")?.lowercase().orEmpty()
-        if (code in setOf("invalid_api_key", "insufficient_permissions", "rate_limit_exceeded", "insufficient_quota")) return false
+        val type = error.string("type")?.lowercase().orEmpty()
+        if (code in setOf("invalid_api_key", "insufficient_permissions", "rate_limit_exceeded", "insufficient_quota", "credit_balance_exhausted") ||
+            type == "insufficient_quota"
+        ) return false
         val msg = error.string("message")?.lowercase().orEmpty()
         val param = error.string("param")?.lowercase().orEmpty()
         if ("input_image" in msg || "image_url" in msg || "input_image" in param || "image_url" in param) return true

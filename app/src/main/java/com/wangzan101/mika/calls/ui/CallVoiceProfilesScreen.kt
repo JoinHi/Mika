@@ -14,6 +14,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.wangzan101.mika.R
 import com.wangzan101.mika.calls.*
+import com.wangzan101.mika.core.live.GeminiLiveProtocol
 import com.wangzan101.mika.ui.components.*
 import com.wangzan101.mika.ui.theme.MikaIcons
 import com.wangzan101.mika.ui.theme.MikaTheme
@@ -141,7 +142,8 @@ private fun CallVoiceProfileDialog(
 ) {
     val defaultName = stringResource(R.string.calls_voice_default_name)
     var protocol by remember(profile) { mutableStateOf(profile?.protocol ?: CallVoiceProtocol.VOLC_DUPLEX) }
-    val openAi = protocol == CallVoiceProtocol.OPENAI_REALTIME
+    val keyOnly = protocol == CallVoiceProtocol.OPENAI_REALTIME || protocol == CallVoiceProtocol.GEMINI_LIVE
+    val lockEndpoint = protocol == CallVoiceProtocol.OPENAI_REALTIME
     var name by remember(profile) { mutableStateOf(profile?.name ?: defaultName) }
     var endpoint by remember(profile) { mutableStateOf(profile?.endpoint ?: VolcRealtimeProtocol.ENDPOINT) }
     var model by remember(profile) { mutableStateOf(profile?.model ?: VolcRealtimeConfig.MODEL) }
@@ -161,16 +163,34 @@ private fun CallVoiceProfileDialog(
             Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CallVoiceProtocol.entries.forEach { choice ->
-                        val label = if (choice == CallVoiceProtocol.OPENAI_REALTIME) "OpenAI Realtime" else "Doubao"
+                        val label = when (choice) {
+                            CallVoiceProtocol.OPENAI_REALTIME -> "OpenAI Realtime"
+                            CallVoiceProtocol.GEMINI_LIVE -> "Gemini Live"
+                            CallVoiceProtocol.VOLC_DUPLEX -> "Doubao"
+                        }
                         FilterChip(selected = protocol == choice, enabled = profile == null && !externalBusy,
                             onClick = {
                                 if (protocol != choice) {
                                     protocol = choice
-                                    val useOpenAi = choice == CallVoiceProtocol.OPENAI_REALTIME
-                                    name = if (useOpenAi) label else defaultName
-                                    endpoint = if (useOpenAi) OpenAiCallProtocol.ENDPOINT else VolcRealtimeProtocol.ENDPOINT
-                                    model = if (useOpenAi) OpenAiCallProtocol.MODEL else VolcRealtimeConfig.MODEL
-                                    speaker = if (useOpenAi) OpenAiCallProtocol.VOICE else VolcRealtimeConfig.DEFAULT_SPEAKER
+                                    name = when (choice) {
+                                        CallVoiceProtocol.VOLC_DUPLEX -> defaultName
+                                        else -> label
+                                    }
+                                    endpoint = when (choice) {
+                                        CallVoiceProtocol.OPENAI_REALTIME -> OpenAiCallProtocol.ENDPOINT
+                                        CallVoiceProtocol.GEMINI_LIVE -> GeminiLiveProtocol.DEFAULT_ENDPOINT
+                                        CallVoiceProtocol.VOLC_DUPLEX -> VolcRealtimeProtocol.ENDPOINT
+                                    }
+                                    model = when (choice) {
+                                        CallVoiceProtocol.OPENAI_REALTIME -> OpenAiCallProtocol.MODEL
+                                        CallVoiceProtocol.GEMINI_LIVE -> GeminiLiveProtocol.DEFAULT_MODEL
+                                        CallVoiceProtocol.VOLC_DUPLEX -> VolcRealtimeConfig.MODEL
+                                    }
+                                    speaker = when (choice) {
+                                        CallVoiceProtocol.OPENAI_REALTIME -> OpenAiCallProtocol.VOICE
+                                        CallVoiceProtocol.GEMINI_LIVE -> GeminiLiveProtocol.DEFAULT_VOICE
+                                        CallVoiceProtocol.VOLC_DUPLEX -> VolcRealtimeConfig.DEFAULT_SPEAKER
+                                    }
                                     apiKey = ""
                                     appId = ""
                                     accessKey = ""
@@ -183,14 +203,14 @@ private fun CallVoiceProfileDialog(
                 MikaTextField(name, { name = it.take(CallVoiceProfile.MAX_NAME) }, Modifier.fillMaxWidth().testTag("call-voice-name"),
                     label = { Text(stringResource(R.string.calls_voice_name)) }, singleLine = true, enabled = !externalBusy)
                 MikaTextField(endpoint, { endpoint = it.take(CallVoiceProfile.MAX_ENDPOINT) }, Modifier.fillMaxWidth().testTag("call-voice-endpoint"),
-                    label = { Text(stringResource(R.string.calls_voice_endpoint)) }, singleLine = true, enabled = !externalBusy && !openAi)
+                    label = { Text(stringResource(R.string.calls_voice_endpoint)) }, singleLine = true, enabled = !externalBusy && !lockEndpoint)
                 MikaTextField(model, { model = it.take(CallVoiceProfile.MAX_MODEL) }, Modifier.fillMaxWidth().testTag("call-voice-model"),
                     label = { Text(stringResource(R.string.calls_voice_model)) }, singleLine = true, enabled = !externalBusy)
                 MikaTextField(speaker, { speaker = it.take(CallPolicy.MAX_SPEAKER_CHARS) }, Modifier.fillMaxWidth(),
                     label = { Text(stringResource(R.string.calls_speaker)) }, singleLine = true, enabled = !externalBusy,
-                    supportingText = { if (!openAi) Text(stringResource(R.string.calls_speaker_edit_note)) })
+                    supportingText = { if (!keyOnly) Text(stringResource(R.string.calls_speaker_edit_note)) })
                 HorizontalDivider()
-                if (!openAi) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                if (!keyOnly) Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(legacy, { legacy = it }, enabled = !externalBusy)
                     Text(stringResource(R.string.calls_legacy_credentials), style = MaterialTheme.typography.bodySmall)
                 }
@@ -205,7 +225,7 @@ private fun CallVoiceProfileDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     singleLine = true,
                     enabled = !externalBusy,
-                    supportingText = { if (!configured && openAi) Text(stringResource(R.string.calls_voice_openai_key)) else Text(stringResource(if (configured) R.string.calls_voice_credentials_keep else R.string.calls_credentials_note)) },
+                    supportingText = { if (!configured && protocol == CallVoiceProtocol.OPENAI_REALTIME) Text(stringResource(R.string.calls_voice_openai_key)) else Text(stringResource(if (configured) R.string.calls_voice_credentials_keep else R.string.calls_credentials_note)) },
                 )
             }
         },

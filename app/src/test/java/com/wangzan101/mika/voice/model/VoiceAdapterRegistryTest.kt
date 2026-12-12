@@ -12,6 +12,7 @@ import com.wangzan101.mika.calls.VolcRealtimeCredentials
 import com.wangzan101.mika.calls.VolcRealtimeEvent
 import com.wangzan101.mika.calls.VolcRealtimeException
 import com.wangzan101.mika.calls.VolcRealtimeProtocol
+import com.wangzan101.mika.core.live.GeminiLiveProtocol
 import com.wangzan101.mika.core.model.ModelError
 import com.wangzan101.mika.core.model.ModelHttp
 import com.wangzan101.mika.core.model.StreamingTtsModel
@@ -32,6 +33,7 @@ import com.wangzan101.mika.voice.model.adapters.AndroidSystemSttAdapter
 import com.wangzan101.mika.voice.model.adapters.BailianSttAdapter
 import com.wangzan101.mika.voice.model.adapters.DoubaoSttAdapter
 import com.wangzan101.mika.voice.model.adapters.FunAsrSttAdapter
+import com.wangzan101.mika.voice.model.adapters.GeminiLiveRealtimeAdapter
 import com.wangzan101.mika.voice.model.adapters.GeminiTtsAdapter
 import com.wangzan101.mika.voice.model.adapters.OpenAiRealtimeAdapter
 import com.wangzan101.mika.voice.model.adapters.OpenAiSpeechTtsAdapter
@@ -557,6 +559,11 @@ class VoiceAdapterRegistryTest {
                 RealtimeBinding(RealtimeProtocol.OpenAiRealtime, speaker = ""),
                 OpenAiCallProtocol.VOICE,
             ),
+            Triple(
+                GeminiLiveRealtimeAdapter(),
+                RealtimeBinding(RealtimeProtocol.GeminiLive, speaker = ""),
+                GeminiLiveProtocol.DEFAULT_VOICE,
+            ),
         )
 
         cases.forEach { (adapter, binding, defaultSpeaker) ->
@@ -564,15 +571,24 @@ class VoiceAdapterRegistryTest {
             val injected = when (adapter) {
                 is VolcDuplexRealtimeAdapter -> VolcDuplexRealtimeAdapter(delegate)
                 is OpenAiRealtimeAdapter -> OpenAiRealtimeAdapter(delegate)
+                is GeminiLiveRealtimeAdapter -> GeminiLiveRealtimeAdapter(delegate)
                 else -> error("unexpected adapter")
             }
             val model = resolved(VoiceModel("rt", "realtime-1", "Realtime", realtime = binding), ownedAccount)
             val realtime = injected.create(model)
             realtime.connect(CallVoiceProfile(), VolcRealtimeCredentials(), "system prompt")
 
-            val expectedProtocol = if (binding.protocol == RealtimeProtocol.VolcDuplex) CallVoiceProtocol.VOLC_DUPLEX else CallVoiceProtocol.OPENAI_REALTIME
+            val expectedProtocol = when (binding.protocol) {
+                RealtimeProtocol.VolcDuplex -> CallVoiceProtocol.VOLC_DUPLEX
+                RealtimeProtocol.OpenAiRealtime -> CallVoiceProtocol.OPENAI_REALTIME
+                RealtimeProtocol.GeminiLive -> CallVoiceProtocol.GEMINI_LIVE
+            }
             val expectedEndpoint = binding.endpoint.ifBlank {
-                if (binding.protocol == RealtimeProtocol.VolcDuplex) VolcRealtimeProtocol.ENDPOINT else OpenAiCallProtocol.ENDPOINT
+                when (binding.protocol) {
+                    RealtimeProtocol.VolcDuplex -> VolcRealtimeProtocol.ENDPOINT
+                    RealtimeProtocol.OpenAiRealtime -> OpenAiCallProtocol.ENDPOINT
+                    RealtimeProtocol.GeminiLive -> GeminiLiveProtocol.DEFAULT_ENDPOINT
+                }
             }
             assertEquals(expectedProtocol, delegate.profile?.protocol)
             assertEquals(expectedEndpoint, delegate.profile?.endpoint)
